@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Analytics } from '@vercel/analytics/react';
 import { isSupabaseConfigured, supabase } from './supabase.js';
 import './style.css';
 
@@ -253,6 +254,7 @@ function App() {
 
     {adminOpen && profile?.role === 'admin' && <AdminPanel anime={anime} onClose={() => setAdminOpen(false)} onRefresh={loadData} notify={notify} />}
     {notice && <div className="toast" role="status">{notice}</div>}
+    <Analytics />
   </div>;
 }
 
