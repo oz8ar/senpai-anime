@@ -1,6 +1,6 @@
 export const COPY = {
   ar: {
-    nav: 'التنقل', home: 'الرئيسية', library: 'المكتبة', watchlist: 'أتابعها', community: 'المجتمع', manage: 'إدارة المحتوى', genres: 'التصنيفات', accountNav: 'حسابي',
+    nav: 'التنقل', home: 'الرئيسية', library: 'المكتبة', watchlist: 'أتابعها', community: 'المجتمع', manage: 'إدارة المحتوى', genres: 'التصنيفات', accountNav: 'حسابي', settings: 'الإعدادات',
     safeTitle: 'مساحة لعشاق الأنمي', safeBody: 'اكتشف العناوين وتابع تحديثات الحلقات.', menu: 'القائمة', search: 'ابحث عن أنمي...',
     bannerEyebrow: 'مكانك لعالم الأنمي', bannerTitle: 'حكاية جديدة تبدأ هنا', bannerBody: 'اكتشف عناوينك المفضلة، تابع حلقاتها، واجمع كل ما تحب في حسابك.', bannerBrowse: 'استكشف المكتبة',
     login: 'دخول / حساب جديد', close: 'إغلاق', featured: 'اختيار الإدارة', fromLibrary: 'من المكتبة', discover: 'اكتشف عالمك',
@@ -54,7 +54,7 @@ export const COPY = {
     bulkSelect: 'تحديد', selectAll: 'تحديد النتائج', clearSelection: 'مسح التحديد', publishSelected: 'نشر المحدد', unpublishSelected: 'إلغاء نشر المحدد', deleteSelected: 'حذف المحدد', bulkDone: 'تم تطبيق الإجراء على العناوين المحددة.', invalidVideoLink: 'استخدم رابط HTTPS لفيديو MP4 أو رابط YouTube صالح.',
   },
   en: {
-    nav: 'Navigation', home: 'Home', library: 'Library', watchlist: 'Following', community: 'Community', manage: 'Manage content', genres: 'Genres', accountNav: 'Account',
+    nav: 'Navigation', home: 'Home', library: 'Library', watchlist: 'Following', community: 'Community', manage: 'Manage content', genres: 'Genres', accountNav: 'Account', settings: 'Settings',
     safeTitle: 'A welcoming space for anime fans', safeBody: 'Discover titles and follow episode updates.', menu: 'Menu', search: 'Search anime...',
     bannerEyebrow: 'Your anime home', bannerTitle: 'Your next story starts here', bannerBody: 'Discover favorites, follow their episodes, and keep your collection in one place.', bannerBrowse: 'Explore the library',
     login: 'Sign in / Create account', close: 'Close', featured: 'Featured by admin', fromLibrary: 'From the library', discover: 'Explore your world',

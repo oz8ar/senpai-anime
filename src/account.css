@@ -44,6 +44,12 @@ html[dir="ltr"] .main-content {
 
 .search-toggle span { font-size: 21px; line-height: 1; }
 
+.locale-settings-tools { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.settings-button { display: grid; flex: 0 0 37px; width: 37px; height: 37px; place-items: center; padding: 0; border: 1px solid #373842; border-radius: 9px; background: #191a21; color: #e8e6eb; font-size: 16px; cursor: pointer; }
+.settings-button:hover,.settings-button.active { border-color: #ff668a77; background: #35232b; color: #ff91a8; }
+.settings-button:focus-visible { outline: 2px solid #ff91a8; outline-offset: 2px; }
+.account-preferences-panel { scroll-margin-top: 82px; }
+
 .hero {
   background-image: linear-gradient(270deg, #14151cf7 0%, #14151cc9 38%, #14151c20 100%), var(--hero-image);
 }
@@ -308,6 +314,8 @@ html[dir="ltr"] .hero {
   .topbar { padding-inline: 12px; }
   .top-tools { gap: 6px; }
   .language-select { min-width: 0; max-width: 84px; }
+  .locale-settings-tools { gap: 4px; }
+  .settings-button { flex-basis: 34px; width: 34px; height: 34px; }
   .login-button { max-width: 118px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .account-banner-actions { flex-wrap: wrap; }
   .account-banner-actions button { flex: 1 1 auto; }

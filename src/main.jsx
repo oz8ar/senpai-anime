@@ -26,7 +26,7 @@ function routeFromHash() {
   const hash = window.location.hash.slice(1);
   const profileMatch = hash.match(/^profile\/([0-9a-f-]+)$/i);
   if (profileMatch) return { page: 'profile', profileId: profileMatch[1] };
-  if (['home', 'list', 'account', 'community'].includes(hash)) return { page: hash, profileId: null };
+  if (['home', 'list', 'account', 'settings', 'community'].includes(hash)) return { page: hash, profileId: null };
   return { page: 'home', profileId: null };
 }
 
@@ -403,6 +403,11 @@ function App() {
     if (!user) { setAuthMode('signin'); setAuthEmail(''); setAuthOpen(true); }
   }
 
+  function openSettings() {
+    navigateTo('settings');
+    if (!user) { setAuthMode('signin'); setAuthEmail(''); setAuthOpen(true); }
+  }
+
   function navigateTo(nextPage) {
     setPage(nextPage); setProfileTargetId(null); setPublicProfile(null); setMobileMenu(false); setSearchOpen(false); setGenre(tx('all')); setStatusFilter('all'); setYearFilter(''); setNotificationsOpen(false);
     window.history.pushState(null, '', `#${nextPage}`);
@@ -613,12 +618,13 @@ function App() {
 
   return <div className="app-shell">
     <aside className={`sidebar ${mobileMenu ? 'sidebar-open' : ''}`}>
-      <a className="brand" href="#home" onClick={(event) => { event.preventDefault(); navigateTo('home'); }}><span className="brand-mark">✦</span><span>سِنباي<span className="pink">.</span></span></a>
+      <a className="brand" href="#home" onClick={(event) => { event.preventDefault(); navigateTo('home'); }}><span className="brand-mark">✦</span><span>{lang === 'ar' ? 'سِنباي' : 'Senpai'}<span className="pink">.</span></span></a>
       <div className="side-heading">{tx('nav')}</div>
       <button className={`side-link ${page === 'home' ? 'active' : ''}`} onClick={() => navigateTo('home')}>⌂ <span>{tx('home')}</span></button>
       <button className={`side-link ${page === 'list' ? 'active' : ''}`} onClick={() => navigateTo('list')}>♡ <span>{tx('watchlist')}</span><small>{watchlist.length}</small></button>
       <button className={`side-link ${page === 'community' ? 'active' : ''}`} onClick={() => navigateTo('community')}>♧ <span>{tx('community')}</span></button>
       <button className={`side-link ${page === 'account' ? 'active' : ''}`} onClick={openAccount}>♙ <span>{tx('accountNav')}</span></button>
+      <button className={`side-link ${page === 'settings' ? 'active' : ''}`} onClick={openSettings}>⚙ <span>{tx('settings')}</span></button>
       {profile?.role === 'admin' && <button className="side-link admin-link" onClick={() => setAdminOpen(true)}>＋ <span>{tx('manage')}</span></button>}
       <div className="side-heading">{tx('genres')}</div>
       <div className="genre-links">{genres.slice(1).map((item) => <button key={item} className={genre === item ? 'selected' : ''} onClick={() => { setGenre(item); setPage('home'); setMobileMenu(false); setSearchOpen(false); }}>{item}</button>)}</div>
@@ -632,7 +638,10 @@ function App() {
             <button className="search-toggle" type="button" aria-label={tx('search')} aria-expanded={searchOpen} onClick={() => { if (window.matchMedia('(max-width: 820px)').matches) setSearchOpen((open) => !open); else searchInputRef.current?.focus(); }}><span aria-hidden="true">⌕</span></button>
             <input ref={searchInputRef} aria-label={tx('search')} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') { setSearchOpen(false); event.currentTarget.blur(); } }} placeholder={tx('search')} />
           </div>
-          <select className="language-select" aria-label={lang === 'ar' ? 'لغة الموقع' : 'Site language'} value={lang} onChange={(event) => changeLanguage(event.target.value)}><option value="ar">العربية</option><option value="en">English</option></select>
+          <div className="locale-settings-tools">
+            <select className="language-select" aria-label={lang === 'ar' ? 'لغة الموقع' : 'Site language'} value={lang} onChange={(event) => changeLanguage(event.target.value)}><option value="ar">العربية</option><option value="en">English</option></select>
+            <button className={`settings-button ${page === 'settings' ? 'active' : ''}`} type="button" title={tx('settings')} aria-label={tx('settings')} onClick={openSettings}>⚙</button>
+          </div>
           <button className="notifications-button" type="button" aria-label={tx('notifications')} aria-expanded={notificationsOpen} disabled={!user} onClick={toggleNotifications}>🔔{unreadNotifications > 0 && <span>{unreadNotifications > 9 ? '9+' : unreadNotifications}</span>}</button>
           {profile?.role === 'admin' && <button className="admin-icon" title={tx('manage')} onClick={() => setAdminOpen(true)}>＋</button>}
           {user ? <div className="user-controls"><span className="user-name">{profile?.display_name || user.email}</span><button className="user-avatar" title={tx('accountNav')} aria-label={tx('accountNav')} onClick={openAccount}>{profile?.avatar_url ? <img src={profile.avatar_url} alt="" /> : (profile?.display_name || user.email || 'س').slice(0, 1)}</button></div> : <button className="login-button" onClick={() => { setAuthMode('signin'); setAuthEmail(''); setError(''); setAuthOpen(true); }}>{tx('login')}</button>}
@@ -650,7 +659,7 @@ function App() {
           </div>
           {!featured && <div className="hero-art" aria-hidden="true"><span className="hero-art-ring" /><span className="hero-art-spark">✦</span><span className="hero-art-word">SENPAI</span></div>}
         </section>}
-        {page === 'account' && <AccountPage user={user} profile={profile} savedAnime={savedAnime} watchlistStatuses={watchlistStatuses} onSetAnimeStatus={setAnimeWatchStatus} progressItems={progressItems} followUpdates={followUpdates} ratingCount={ratingCount} lang={lang} rankLabel={tx(communityRankKey(ownRankProfile))} onLanguageChange={changeLanguage} onSaveProfile={saveProfileName} onSavePrivacy={savePrivacySetting} onUploadAvatar={uploadProfileAvatar} onOpenAnime={openTitle} onShowWatchlist={() => navigateTo('list')} onOpenPublicProfile={() => user && openPublicProfile(user.id)} onRequestPasswordReset={() => { setAuthMode('reset'); setAuthEmail(user?.email || ''); setError(''); setAuthOpen(true); }} onSignIn={() => { setAuthMode('signin'); setAuthEmail(''); setError(''); setAuthOpen(true); }} onSignOut={signOut} profileSaving={profileSaving} avatarUploading={avatarUploading} />}
+        {(page === 'account' || page === 'settings') && <AccountPage user={user} profile={profile} focusSettings={page === 'settings'} savedAnime={savedAnime} watchlistStatuses={watchlistStatuses} onSetAnimeStatus={setAnimeWatchStatus} progressItems={progressItems} followUpdates={followUpdates} ratingCount={ratingCount} lang={lang} rankLabel={tx(communityRankKey(ownRankProfile))} onLanguageChange={changeLanguage} onSaveProfile={saveProfileName} onSavePrivacy={savePrivacySetting} onUploadAvatar={uploadProfileAvatar} onOpenAnime={openTitle} onShowWatchlist={() => navigateTo('list')} onOpenPublicProfile={() => user && openPublicProfile(user.id)} onRequestPasswordReset={() => { setAuthMode('reset'); setAuthEmail(user?.email || ''); setError(''); setAuthOpen(true); }} onSignIn={() => { setAuthMode('signin'); setAuthEmail(''); setError(''); setAuthOpen(true); }} onSignOut={signOut} profileSaving={profileSaving} avatarUploading={avatarUploading} />}
         {page === 'community' && <CommunityPage profiles={people} followingIds={followingPeople} activity={communityActivity} busyId={socialBusyId} loading={peopleLoading} query={peopleQuery} lang={lang} user={user} anime={anime} onQueryChange={setPeopleQuery} onFollow={togglePersonFollow} onOpenProfile={openPublicProfile} onOpenAnime={openTitle} onSignIn={() => { setAuthMode('signin'); setAuthEmail(''); setError(''); setAuthOpen(true); }} />}
         {page === 'profile' && <PublicProfilePage profile={publicProfile} sharedWatchlist={publicSharedWatchlist} activity={publicProfileActivity} anime={anime} ownProfileId={user?.id} followed={Boolean(publicProfile && followingPeople.includes(publicProfile.id))} busy={socialBusyId === publicProfile?.id} loading={peopleLoading} lang={lang} onFollow={togglePersonFollow} onOpenProfile={openPublicProfile} onOpenAnime={openTitle} onBack={() => navigateTo('community')} />}
         {(page === 'home' || page === 'list') && <>

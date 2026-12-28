@@ -11,6 +11,7 @@ function posterUrl(path) {
 export default function AccountPage({
   user,
   profile,
+  focusSettings = false,
   savedAnime,
   watchlistStatuses,
   onSetAnimeStatus,
@@ -35,10 +36,15 @@ export default function AccountPage({
   const tx = (key) => t(lang, key);
   const [displayName, setDisplayName] = useState(profile?.display_name || '');
   const avatarInputRef = useRef(null);
+  const settingsPanelRef = useRef(null);
 
   useEffect(() => {
     setDisplayName(profile?.display_name || '');
   }, [profile?.display_name]);
+
+  useEffect(() => {
+    if (focusSettings && user) settingsPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [focusSettings, user]);
 
   async function saveProfile(event) {
     event.preventDefault();
@@ -111,7 +117,7 @@ export default function AccountPage({
           </form>
         </section>
 
-        <section className="account-panel account-preferences-panel">
+        <section className="account-panel account-preferences-panel" ref={settingsPanelRef}>
           <div className="account-panel-heading"><div><span className="eyebrow">{tx('preferences')}</span><h2>{tx('securityAndLanguage')}</h2></div><span className="account-panel-mark">⚙</span></div>
           <label className="account-language-row"><span><strong>{tx('siteLanguage')}</strong><small>{tx('languageDescription')}</small></span><select value={lang} onChange={(event) => onLanguageChange(event.target.value)}><option value="ar">العربية</option><option value="en">English</option></select></label>
           <div className="privacy-controls"><div className="privacy-heading"><strong>{tx('privacyTitle')}</strong><small>{tx('privacyDescription')}</small></div>
