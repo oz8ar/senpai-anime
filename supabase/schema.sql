@@ -124,20 +124,32 @@ create table if not exists public.watch_progress (
   primary key (user_id, anime_id)
 );
 
+create table if not exists public.user_follows (
+  follower_id uuid not null references auth.users (id) on delete cascade,
+  following_id uuid not null references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (follower_id, following_id),
+  constraint user_follows_no_self_follow check (follower_id <> following_id)
+);
+create index if not exists user_follows_following_idx on public.user_follows (following_id, created_at desc);
+
 alter table public.profiles enable row level security;
 alter table public.anime enable row level security;
 alter table public.episodes enable row level security;
 alter table public.watchlist enable row level security;
 alter table public.ratings enable row level security;
 alter table public.watch_progress enable row level security;
+alter table public.user_follows enable row level security;
 
-revoke all on public.profiles, public.anime, public.episodes, public.watchlist, public.ratings, public.watch_progress from anon, authenticated;
+revoke all on public.profiles, public.anime, public.episodes, public.watchlist, public.ratings, public.watch_progress, public.user_follows from anon, authenticated;
 grant select on public.profiles to authenticated;
 grant update (display_name, avatar_url) on public.profiles to authenticated;
 grant select on public.anime, public.episodes, public.ratings to anon, authenticated;
 grant insert, update, delete on public.anime, public.episodes to authenticated;
 grant select, insert, delete on public.watchlist to authenticated;
 grant select, insert, update, delete on public.ratings, public.watch_progress to authenticated;
+grant select on public.user_follows to anon, authenticated;
+grant insert, delete on public.user_follows to authenticated;
 
 drop policy if exists "Users read own profile" on public.profiles;
 create policy "Users read own profile" on public.profiles for select to authenticated
@@ -145,6 +157,29 @@ create policy "Users read own profile" on public.profiles for select to authenti
 drop policy if exists "Users update own profile" on public.profiles;
 create policy "Users update own profile" on public.profiles for update to authenticated
   using ((select auth.uid()) = id) with check ((select auth.uid()) = id);
+
+drop policy if exists "Follow relationships are public" on public.user_follows;
+create policy "Follow relationships are public" on public.user_follows
+  for select to anon, authenticated using (true);
+drop policy if exists "Users follow other profiles" on public.user_follows;
+create policy "Users follow other profiles" on public.user_follows
+  for insert to authenticated with check ((select auth.uid()) = follower_id and follower_id <> following_id);
+drop policy if exists "Users remove their follows" on public.user_follows;
+create policy "Users remove their follows" on public.user_follows
+  for delete to authenticated using ((select auth.uid()) = follower_id);
+
+create or replace view public.public_profile_directory
+with (security_barrier = true)
+as
+select
+  p.id,
+  p.display_name,
+  p.avatar_url,
+  p.created_at,
+  (select count(*)::integer from public.user_follows f where f.following_id = p.id) as followers_count,
+  (select count(*)::integer from public.user_follows f where f.follower_id = p.id) as following_count
+from public.profiles p;
+grant select on public.public_profile_directory to anon, authenticated;
 
 drop policy if exists "Published anime are public" on public.anime;
 create policy "Published anime are public" on public.anime for select to anon, authenticated
@@ -208,6 +243,25 @@ create policy "Admins update poster images" on storage.objects for update to aut
 drop policy if exists "Admins delete poster images" on storage.objects;
 create policy "Admins delete poster images" on storage.objects for delete to authenticated
   using (bucket_id = 'anime-posters' and (select public.is_admin()));
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('profile-avatars', 'profile-avatars', true, 2097152, array['image/jpeg','image/png','image/webp','image/avif'])
+on conflict (id) do update set public = excluded.public, file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "Profile avatars are public" on storage.objects;
+create policy "Profile avatars are public" on storage.objects for select to anon, authenticated
+  using (bucket_id = 'profile-avatars');
+drop policy if exists "Users upload their own profile avatar" on storage.objects;
+create policy "Users upload their own profile avatar" on storage.objects for insert to authenticated
+  with check (bucket_id = 'profile-avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
+drop policy if exists "Users update their own profile avatar" on storage.objects;
+create policy "Users update their own profile avatar" on storage.objects for update to authenticated
+  using (bucket_id = 'profile-avatars' and (storage.foldername(name))[1] = (select auth.uid())::text)
+  with check (bucket_id = 'profile-avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
+drop policy if exists "Users delete their own profile avatar" on storage.objects;
+create policy "Users delete their own profile avatar" on storage.objects for delete to authenticated
+  using (bucket_id = 'profile-avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
 
 -- After registering your own account, promote it with this query in SQL Editor:
 -- update public.profiles set role = 'admin'
