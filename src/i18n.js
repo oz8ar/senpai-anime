@@ -1,6 +1,6 @@
 export const COPY = {
   ar: {
-    nav: 'التنقل', home: 'الرئيسية', library: 'المكتبة', watchlist: 'أتابعها', manage: 'إدارة المحتوى', genres: 'التصنيفات', accountNav: 'حسابي',
+    nav: 'التنقل', home: 'الرئيسية', library: 'المكتبة', watchlist: 'أتابعها', community: 'المجتمع', manage: 'إدارة المحتوى', genres: 'التصنيفات', accountNav: 'حسابي',
     safeTitle: 'مساحة لعشاق الأنمي', safeBody: 'اكتشف العناوين وتابع تحديثات الحلقات.', menu: 'القائمة', search: 'ابحث عن أنمي...',
     bannerEyebrow: 'مكانك لعالم الأنمي', bannerTitle: 'حكاية جديدة تبدأ هنا', bannerBody: 'اكتشف عناوينك المفضلة، تابع حلقاتها، واجمع كل ما تحب في حسابك.', bannerBrowse: 'استكشف المكتبة',
     login: 'دخول / حساب جديد', close: 'إغلاق', featured: 'اختيار الإدارة', fromLibrary: 'من المكتبة', discover: 'اكتشف عالمك',
@@ -34,9 +34,17 @@ export const COPY = {
     preferences: 'التفضيلات', securityAndLanguage: 'اللغة والأمان', siteLanguage: 'لغة الموقع', languageDescription: 'اختر لغة الواجهة التي تفضلها.', changePassword: 'تغيير كلمة المرور', passwordResetHint: 'سنرسل رابطًا آمنًا إلى بريد حسابك.', signOut: 'تسجيل الخروج', signOutHint: 'الخروج من هذا الجهاز.', viewAll: 'عرض الكل',
     changePhoto: 'تغيير صورة الحساب', photoHint: 'صورة JPG أو PNG أو WEBP أو AVIF، بحجم أقصى 2 ميغابايت.', avatarUploadError: 'اختر صورة JPG أو PNG أو WEBP أو AVIF بحجم أقل من 2 ميغابايت.', photoUploadFailed: 'تعذر رفع الصورة', photoUpdated: 'تم تحديث صورة الحساب.',
     followingUpdates: 'تحديثات متابعتك', newEpisodes: 'حلقات جديدة', noNewEpisodes: 'ماكو حلقات جديدة للعناوين اللي تتابعها حاليًا.', new: 'جديد',
+    communityEyebrow: 'أصدقاء سِنباي', communityTitle: 'المجتمع', communityDescription: 'اكتشف حسابات المشاهدين وتابع أصدقاءك. الاسم والصورة وأعداد المتابعين تظهر في الملف العام.',
+    searchPeople: 'ابحث عن شخص بالاسم...', loadingPeople: 'جارٍ تحميل الحسابات...', noPeople: 'ماكو حسابات لعرضها بعد.', noPeopleMatch: 'ما لقينا حسابًا بهذا الاسم.',
+    allPeople: 'الكل', noFollowingPeople: 'ما تتابع أي حساب بعد. ابحث عن أصدقائك واضغط متابعة.',
+    followPerson: '＋ متابعة', unfollowPerson: '✓ تتابعه', personFollowed: 'بدأت متابعة هذا الحساب.', personUnfollowed: 'ألغيت متابعة هذا الحساب.', followers: 'متابعون', followingPeople: 'يتابع', publicProfile: 'الملف العام',
+    publicProfileDescription: 'ملف المشاهد في مجتمع سِنباي.', publicProfilePrivacy: 'يعرض الملف الاسم والصورة والرتبة وأعداد المتابعة فقط. البريد الإلكتروني وقائمة الأنمي الخاصة تبقى خاصة.',
+    loadingProfile: 'جارٍ تحميل الملف...', profileNotFound: 'هذا الحساب غير موجود أو تعذر تحميله.', backToCommunity: 'العودة للمجتمع',
+    rankNewcomer: 'مشاهد جديد', rankRegular: 'محب أنمي', rankStar: 'نجم المجتمع', rankLegend: 'سينباي أسطوري',
+    licensedVideoUrl: 'رابط MP4 أو YouTube تملك حق عرضه',
   },
   en: {
-    nav: 'Navigation', home: 'Home', library: 'Library', watchlist: 'Following', manage: 'Manage content', genres: 'Genres', accountNav: 'Account',
+    nav: 'Navigation', home: 'Home', library: 'Library', watchlist: 'Following', community: 'Community', manage: 'Manage content', genres: 'Genres', accountNav: 'Account',
     safeTitle: 'A welcoming space for anime fans', safeBody: 'Discover titles and follow episode updates.', menu: 'Menu', search: 'Search anime...',
     bannerEyebrow: 'Your anime home', bannerTitle: 'Your next story starts here', bannerBody: 'Discover favorites, follow their episodes, and keep your collection in one place.', bannerBrowse: 'Explore the library',
     login: 'Sign in / Create account', close: 'Close', featured: 'Featured by admin', fromLibrary: 'From the library', discover: 'Explore your world',
@@ -70,6 +78,14 @@ export const COPY = {
     preferences: 'Preferences', securityAndLanguage: 'Language and security', siteLanguage: 'Site language', languageDescription: 'Choose the interface language you prefer.', changePassword: 'Change password', passwordResetHint: 'We will send a secure link to your account email.', signOut: 'Sign out', signOutHint: 'Sign out on this device.', viewAll: 'View all',
     changePhoto: 'Change profile photo', photoHint: 'JPG, PNG, WEBP, or AVIF image, up to 2 MB.', avatarUploadError: 'Choose a JPG, PNG, WEBP, or AVIF image smaller than 2 MB.', photoUploadFailed: 'Could not upload the image', photoUpdated: 'Your profile photo was updated.',
     followingUpdates: 'Following updates', newEpisodes: 'New episodes', noNewEpisodes: 'No new episode updates for titles you follow yet.', new: 'New',
+    communityEyebrow: 'Senpai friends', communityTitle: 'Community', communityDescription: 'Find viewers and follow friends. Names, photos, and follower counts appear on public profiles.',
+    searchPeople: 'Search people by name...', loadingPeople: 'Loading accounts...', noPeople: 'There are no accounts to show yet.', noPeopleMatch: 'No account matched that name.',
+    allPeople: 'Everyone', noFollowingPeople: 'You are not following anyone yet. Search for friends and choose Follow.',
+    followPerson: '＋ Follow', unfollowPerson: '✓ Following', personFollowed: 'You are now following this account.', personUnfollowed: 'You unfollowed this account.', followers: 'Followers', followingPeople: 'Following', publicProfile: 'Public profile',
+    publicProfileDescription: 'A viewer profile in the Senpai community.', publicProfilePrivacy: 'The public profile shows a name, photo, rank, and follow counts. Email and private anime lists stay private.',
+    loadingProfile: 'Loading profile...', profileNotFound: 'This account was not found or could not be loaded.', backToCommunity: 'Back to community',
+    rankNewcomer: 'New viewer', rankRegular: 'Anime fan', rankStar: 'Community star', rankLegend: 'Senpai legend',
+    licensedVideoUrl: 'Licensed MP4 or YouTube URL',
   },
 };
 

@@ -3,8 +3,10 @@ import { createRoot } from 'react-dom/client';
 import { isSupabaseConfigured, supabase } from './supabase.js';
 import { animeDescription, animeTitle, genreLabel, t } from './i18n.js';
 import AccountPage from './AccountPage.jsx';
+import { CommunityPage, PublicProfilePage, communityRankKey } from './SocialPages.jsx';
 import './style.css';
 import './account.css';
+import './social.css';
 
 const DEFAULT_GENRES = ['أكشن', 'مغامرة', 'خيال', 'غموض', 'دراما', 'رومانسي', 'كوميدي', 'خيال علمي', 'رياضي'];
 const PALETTE = ['linear-gradient(145deg,#33243e,#9d6187 55%,#edb182)', 'linear-gradient(145deg,#183b44,#5a9e8f 55%,#e8d08a)', 'linear-gradient(145deg,#1d2b49,#5477ad 55%,#a6c7de)', 'linear-gradient(145deg,#442735,#bd625f 55%,#f0bd78)'];
@@ -18,6 +20,29 @@ function posterUrl(path) {
   if (!path) return '';
   if (/^https:\/\//i.test(path)) return path;
   return supabase.storage.from('anime-posters').getPublicUrl(path).data.publicUrl;
+}
+
+function routeFromHash() {
+  const hash = window.location.hash.slice(1);
+  const profileMatch = hash.match(/^profile\/([0-9a-f-]+)$/i);
+  if (profileMatch) return { page: 'profile', profileId: profileMatch[1] };
+  if (['home', 'list', 'account', 'community'].includes(hash)) return { page: hash, profileId: null };
+  return { page: 'home', profileId: null };
+}
+
+function youtubeEmbedUrl(value) {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase().replace(/^www\./, '');
+    if (!['youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtube-nocookie.com', 'youtu.be'].includes(host)) return '';
+    let id = '';
+    if (host === 'youtu.be') id = url.pathname.split('/').filter(Boolean)[0] || '';
+    else if (url.pathname === '/watch') id = url.searchParams.get('v') || '';
+    else id = url.pathname.match(/^\/(?:embed|shorts|live)\/([^/?]+)/)?.[1] || '';
+    return /^[a-zA-Z0-9_-]{11}$/.test(id) ? `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0` : '';
+  } catch {
+    return '';
+  }
 }
 
 function parseCsv(text) {
@@ -74,11 +99,20 @@ function toAnimeRow(row, index) {
 }
 
 function App() {
+  const route = routeFromHash();
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [anime, setAnime] = useState([]);
   const [watchlist, setWatchlist] = useState([]);
   const [followUpdates, setFollowUpdates] = useState([]);
+  const [people, setPeople] = useState([]);
+  const [followingPeople, setFollowingPeople] = useState([]);
+  const [peopleLoading, setPeopleLoading] = useState(false);
+  const [peopleQuery, setPeopleQuery] = useState('');
+  const [profileTargetId, setProfileTargetId] = useState(route.profileId);
+  const [publicProfile, setPublicProfile] = useState(null);
+  const [socialBusyId, setSocialBusyId] = useState('');
+  const [mySocialProfile, setMySocialProfile] = useState(null);
   const [progress, setProgress] = useState([]);
   const [ratings, setRatings] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -87,7 +121,7 @@ function App() {
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [genre, setGenre] = useState(() => localStorage.getItem('senpai-language') === 'en' ? 'All' : 'الكل');
-  const [page, setPage] = useState('home');
+  const [page, setPage] = useState(route.page);
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState('signin');
   const [authEmail, setAuthEmail] = useState('');
@@ -111,6 +145,22 @@ function App() {
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
     localStorage.setItem('senpai-language', lang);
   }, [lang]);
+
+  useEffect(() => {
+    const syncRoute = () => {
+      const next = routeFromHash();
+      setPage(next.page);
+      setProfileTargetId(next.profileId);
+      setMobileMenu(false);
+      setSearchOpen(false);
+    };
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
+  }, []);
 
   useEffect(() => {
     if (searchOpen) searchInputRef.current?.focus();
@@ -180,6 +230,61 @@ function App() {
   }, [user, lang]);
 
   useEffect(() => {
+    if (!supabase || !user) { setMySocialProfile(null); return undefined; }
+    let alive = true;
+    supabase.from('public_profile_directory').select('*').eq('id', user.id).maybeSingle()
+      .then(({ data, error: socialError }) => {
+        if (!alive) return;
+        if (socialError) setError(`${tx('loadError')}: ${socialError.message}`);
+        setMySocialProfile(data || null);
+      });
+    return () => { alive = false; };
+  }, [user, lang]);
+
+  useEffect(() => {
+    if (!supabase || (page !== 'community' && page !== 'profile')) return undefined;
+    let alive = true;
+    setPeopleLoading(true);
+    setPublicProfile(null);
+    async function loadSocialPage() {
+      try {
+        let directoryQuery = supabase.from('public_profile_directory').select('*');
+        if (page === 'community') {
+          if (user?.id) directoryQuery = directoryQuery.neq('id', user.id);
+          if (peopleQuery.trim()) directoryQuery = directoryQuery.ilike('display_name', `%${peopleQuery.trim()}%`);
+          directoryQuery = directoryQuery.order('created_at', { ascending: false }).limit(60);
+        } else {
+          if (!profileTargetId) { if (alive) setPublicProfile(null); return; }
+          directoryQuery = directoryQuery.eq('id', profileTargetId).limit(1);
+        }
+        const [directoryResult, followsResult] = await Promise.all([
+          directoryQuery,
+          user ? supabase.from('user_follows').select('following_id').eq('follower_id', user.id) : Promise.resolve({ data: [], error: null }),
+        ]);
+        if (directoryResult.error) throw directoryResult.error;
+        if (followsResult.error) throw followsResult.error;
+        if (!alive) return;
+        let rows = directoryResult.data || [];
+        const followedIds = (followsResult.data || []).map((row) => row.following_id);
+        if (page === 'community' && followedIds.length) {
+          const followedProfiles = await supabase.from('public_profile_directory').select('*').in('id', followedIds);
+          if (followedProfiles.error) throw followedProfiles.error;
+          rows = [...new Map([...rows, ...(followedProfiles.data || [])].map((row) => [row.id, row])).values()];
+        }
+        if (page === 'community') setPeople(rows);
+        else setPublicProfile(rows[0] || null);
+        setFollowingPeople(followedIds);
+      } catch (cause) {
+        if (alive) setError(`${tx('loadError')}: ${cause.message}`);
+      } finally {
+        if (alive) setPeopleLoading(false);
+      }
+    }
+    loadSocialPage();
+    return () => { alive = false; };
+  }, [page, profileTargetId, peopleQuery, user, lang]);
+
+  useEffect(() => {
     if (!supabase || !user || page !== 'account' || !watchlist.length) {
       if (!user || !watchlist.length) setFollowUpdates([]);
       return undefined;
@@ -225,12 +330,22 @@ function App() {
   const ratingCount = useMemo(() => ratings.filter((rating) => rating.user_id === user?.id).length, [ratings, user]);
 
   function openAccount() {
-    setPage('account'); setMobileMenu(false); setSearchOpen(false); setGenre(tx('all'));
+    navigateTo('account');
     if (!user) { setAuthMode('signin'); setAuthEmail(''); setAuthOpen(true); }
   }
 
   function navigateTo(nextPage) {
-    setPage(nextPage); setMobileMenu(false); setSearchOpen(false); setGenre(tx('all'));
+    setPage(nextPage); setProfileTargetId(null); setPublicProfile(null); setMobileMenu(false); setSearchOpen(false); setGenre(tx('all'));
+    window.history.pushState(null, '', `#${nextPage}`);
+  }
+
+  function openPublicProfile(profileId) {
+    setProfileTargetId(profileId);
+    setPublicProfile(null);
+    setPage('profile');
+    setMobileMenu(false);
+    setSearchOpen(false);
+    window.history.pushState(null, '', `#profile/${profileId}`);
   }
 
   function changeLanguage(nextLanguage) {
@@ -246,7 +361,10 @@ function App() {
     try {
       const { data, error: profileError } = await supabase.from('profiles').update({ display_name: nextName }).eq('id', user.id).select('id,display_name,avatar_url,role').single();
       if (profileError) throw profileError;
-      setProfile(data); notify(tx('profileSaved')); return true;
+      setProfile(data);
+      setMySocialProfile((current) => current ? { ...current, display_name: nextName } : current);
+      setPublicProfile((current) => current?.id === user.id ? { ...current, display_name: nextName } : current);
+      notify(tx('profileSaved')); return true;
     } catch (cause) {
       setError(`${tx('saveError')}: ${cause.message}`); return false;
     } finally { setProfileSaving(false); }
@@ -268,6 +386,8 @@ function App() {
       const { data, error: profileError } = await supabase.from('profiles').update({ avatar_url: avatarUrl }).eq('id', user.id).select('id,display_name,avatar_url,role').single();
       if (profileError) { await bucket.remove([path]); throw profileError; }
       setProfile(data);
+      setMySocialProfile((current) => current ? { ...current, avatar_url: avatarUrl } : current);
+      setPublicProfile((current) => current?.id === user.id ? { ...current, avatar_url: avatarUrl } : current);
       const marker = '/storage/v1/object/public/profile-avatars/';
       if (profile?.avatar_url?.includes(marker)) {
         const oldPath = profile.avatar_url.split(marker)[1].split('?')[0];
@@ -304,7 +424,7 @@ function App() {
 
   async function signOut() {
     const { error: signOutError } = await supabase.auth.signOut();
-    if (signOutError) setError(signOutError.message); else { setPage('home'); setMobileMenu(false); notify(lang === 'ar' ? 'تم تسجيل الخروج.' : 'Signed out.'); }
+    if (signOutError) setError(signOutError.message); else { navigateTo('home'); notify(lang === 'ar' ? 'تم تسجيل الخروج.' : 'Signed out.'); }
   }
 
   async function toggleWatchlist(item) {
@@ -316,6 +436,29 @@ function App() {
     if (result.error) { setError(result.error.message); return; }
     setWatchlist((current) => exists ? current.filter((id) => id !== item.id) : [...current, item.id]);
     notify(exists ? (lang === 'ar' ? 'أزلنا هذا الأنمي من متابعتك.' : 'You unfollowed this anime.') : (lang === 'ar' ? 'بدأت متابعة هذا الأنمي.' : 'You are now following this anime.'));
+  }
+
+  async function togglePersonFollow(person) {
+    if (!user) { setAuthMode('signin'); setAuthEmail(''); setAuthOpen(true); return; }
+    if (!person?.id || person.id === user.id || !supabase) return;
+    const isFollowing = followingPeople.includes(person.id);
+    setSocialBusyId(person.id);
+    const result = isFollowing
+      ? await supabase.from('user_follows').delete().eq('follower_id', user.id).eq('following_id', person.id)
+      : await supabase.from('user_follows').insert({ follower_id: user.id, following_id: person.id });
+    if (result.error) {
+      setError(result.error.message);
+      setSocialBusyId('');
+      return;
+    }
+    setFollowingPeople((current) => isFollowing ? current.filter((id) => id !== person.id) : [...current, person.id]);
+    const countDelta = isFollowing ? -1 : 1;
+    const updateCount = (item) => item?.id === person.id ? { ...item, followers_count: Math.max(0, Number(item.followers_count || 0) + countDelta) } : item;
+    setPeople((current) => current.map(updateCount));
+    setPublicProfile((current) => updateCount(current));
+    if (mySocialProfile?.id === user.id) setMySocialProfile((current) => ({ ...current, following_count: Math.max(0, Number(current.following_count || 0) + countDelta) }));
+    notify(isFollowing ? tx('personUnfollowed') : tx('personFollowed'));
+    setSocialBusyId('');
   }
 
   async function rateAnime(item, score) {
@@ -365,6 +508,7 @@ function App() {
       <div className="side-heading">{tx('nav')}</div>
       <button className={`side-link ${page === 'home' ? 'active' : ''}`} onClick={() => navigateTo('home')}>⌂ <span>{tx('home')}</span></button>
       <button className={`side-link ${page === 'list' ? 'active' : ''}`} onClick={() => navigateTo('list')}>♡ <span>{tx('watchlist')}</span><small>{watchlist.length}</small></button>
+      <button className={`side-link ${page === 'community' ? 'active' : ''}`} onClick={() => navigateTo('community')}>♧ <span>{tx('community')}</span></button>
       <button className={`side-link ${page === 'account' ? 'active' : ''}`} onClick={openAccount}>♙ <span>{tx('accountNav')}</span></button>
       {profile?.role === 'admin' && <button className="side-link admin-link" onClick={() => setAdminOpen(true)}>＋ <span>{tx('manage')}</span></button>}
       <div className="side-heading">{tx('genres')}</div>
@@ -374,9 +518,9 @@ function App() {
     <main className="main-content">
       <header className="topbar">
         <button className="menu-button" aria-label={tx('menu')} onClick={() => setMobileMenu((open) => !open)}>☰</button>
-        <nav><button className={page === 'home' ? 'active' : ''} onClick={() => navigateTo('home')}>{tx('home')}</button><button className={page === 'list' ? 'active' : ''} onClick={() => navigateTo('list')}>{tx('watchlist')}</button><button className={page === 'account' ? 'active' : ''} onClick={openAccount}>{tx('accountNav')}</button></nav>
+        <nav><button className={page === 'home' ? 'active' : ''} onClick={() => navigateTo('home')}>{tx('home')}</button><button className={page === 'list' ? 'active' : ''} onClick={() => navigateTo('list')}>{tx('watchlist')}</button><button className={page === 'community' ? 'active' : ''} onClick={() => navigateTo('community')}>{tx('community')}</button><button className={page === 'account' ? 'active' : ''} onClick={openAccount}>{tx('accountNav')}</button></nav>
         <div className="top-tools"><div className={`search-field ${searchOpen ? 'search-open' : ''}`}>
-            <button className="search-toggle" type="button" aria-label={tx('search')} aria-expanded={searchOpen} onClick={() => { if (window.matchMedia('(max-width: 540px)').matches) setSearchOpen((open) => !open); else searchInputRef.current?.focus(); }}><span aria-hidden="true">⌕</span></button>
+            <button className="search-toggle" type="button" aria-label={tx('search')} aria-expanded={searchOpen} onClick={() => { if (window.matchMedia('(max-width: 820px)').matches) setSearchOpen((open) => !open); else searchInputRef.current?.focus(); }}><span aria-hidden="true">⌕</span></button>
             <input ref={searchInputRef} aria-label={tx('search')} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') { setSearchOpen(false); event.currentTarget.blur(); } }} placeholder={tx('search')} />
           </div>
           <select className="language-select" aria-label={lang === 'ar' ? 'لغة الموقع' : 'Site language'} value={lang} onChange={(event) => changeLanguage(event.target.value)}><option value="ar">العربية</option><option value="en">English</option></select>
@@ -395,7 +539,9 @@ function App() {
           </div>
           {!featured && <div className="hero-art" aria-hidden="true"><span className="hero-art-ring" /><span className="hero-art-spark">✦</span><span className="hero-art-word">SENPAI</span></div>}
         </section>}
-        {page === 'account' && <AccountPage user={user} profile={profile} savedAnime={savedAnime} progressItems={progressItems} followUpdates={followUpdates} ratingCount={ratingCount} lang={lang} onLanguageChange={changeLanguage} onSaveProfile={saveProfileName} onUploadAvatar={uploadProfileAvatar} onOpenAnime={openTitle} onShowWatchlist={() => navigateTo('list')} onRequestPasswordReset={() => { setAuthMode('reset'); setAuthEmail(user?.email || ''); setError(''); setAuthOpen(true); }} onSignIn={() => { setAuthMode('signin'); setAuthEmail(''); setError(''); setAuthOpen(true); }} onSignOut={signOut} profileSaving={profileSaving} avatarUploading={avatarUploading} />}
+        {page === 'account' && <AccountPage user={user} profile={profile} savedAnime={savedAnime} progressItems={progressItems} followUpdates={followUpdates} ratingCount={ratingCount} lang={lang} rankLabel={tx(communityRankKey(mySocialProfile || {}))} onLanguageChange={changeLanguage} onSaveProfile={saveProfileName} onUploadAvatar={uploadProfileAvatar} onOpenAnime={openTitle} onShowWatchlist={() => navigateTo('list')} onOpenPublicProfile={() => user && openPublicProfile(user.id)} onRequestPasswordReset={() => { setAuthMode('reset'); setAuthEmail(user?.email || ''); setError(''); setAuthOpen(true); }} onSignIn={() => { setAuthMode('signin'); setAuthEmail(''); setError(''); setAuthOpen(true); }} onSignOut={signOut} profileSaving={profileSaving} avatarUploading={avatarUploading} />}
+        {page === 'community' && <CommunityPage profiles={people} followingIds={followingPeople} busyId={socialBusyId} loading={peopleLoading} query={peopleQuery} lang={lang} user={user} onQueryChange={setPeopleQuery} onFollow={togglePersonFollow} onOpenProfile={openPublicProfile} onSignIn={() => { setAuthMode('signin'); setAuthEmail(''); setError(''); setAuthOpen(true); }} />}
+        {page === 'profile' && <PublicProfilePage profile={publicProfile} ownProfileId={user?.id} followed={Boolean(publicProfile && followingPeople.includes(publicProfile.id))} busy={socialBusyId === publicProfile?.id} loading={peopleLoading} lang={lang} onFollow={togglePersonFollow} onBack={() => navigateTo('community')} />}
         {(page === 'home' || page === 'list') && <>
           <div className="genre-chips"><button className={genre === tx('all') ? 'on' : ''} onClick={() => setGenre(tx('all'))}>{tx('all')}</button>{genres.slice(1).map((item) => <button key={item} className={genre === item ? 'on' : ''} onClick={() => setGenre(item)}>{item}</button>)}</div>
           <section className="section-block" id="library-section"><div className="section-header"><div><span className="eyebrow">{page === 'list' ? tx('account') : tx('discover')}</span><h2>{page === 'list' ? tx('watchlist') : tx('animeLibrary')}</h2></div><label className="sort-select">{tx('sort')}<select value={sort} onChange={(event) => setSort(event.target.value)}><option value="newest">{tx('newest')}</option><option value="year">{tx('releaseYear')}</option></select></label></div>
@@ -413,7 +559,7 @@ function App() {
           <div className="episodes-heading"><h3>{lang === 'ar' ? 'الحلقات' : 'Episodes'}</h3>{episodesLoading ? <span className="muted">{tx('syncingEpisodes')}</span> : episodes.length === 0 && <span className="muted">{tx('noEpisodes')}</span>}</div><div className="episode-grid">{episodes.map((episode) => <button key={episode.id} className="episode-button" disabled={!episode.video_url} onClick={() => { setPlayerEpisode(episode); progressSavedAt.current = 0; }}>{episode.season_number > 0 ? `${tx('season')} ${episode.season_number} · ` : ''}{tx('episodeWord')} {episode.episode_number}{(lang === 'ar' ? episode.title_ar || episode.title : episode.title_en || episode.title) ? ` — ${lang === 'ar' ? episode.title_ar || episode.title : episode.title_en || episode.title}` : ''}{episode.air_date ? ` · ${episode.air_date}` : ''}</button>)}</div>
         </section></div>}
 
-    {selected && playerEpisode && <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPlayerEpisode(null); }}><section className="dialog player-dialog" role="dialog" aria-modal="true" aria-labelledby="player-heading"><button className="close-button" onClick={() => setPlayerEpisode(null)} aria-label={tx('close')}>×</button><span className="eyebrow">{animeTitle(selected, lang)}</span><h2 id="player-heading">{tx('episodeWord')} {playerEpisode.episode_number}{playerEpisode.title ? ` — ${playerEpisode.title}` : ''}</h2>{playerEpisode.video_url ? <video className="video-player" controls autoPlay src={playerEpisode.video_url} onTimeUpdate={handleVideoTime} onEnded={(event) => saveProgress(event.currentTarget.duration || event.currentTarget.currentTime)} /> : <div className="video-placeholder">{tx('licensedVideo')}</div>}<p className="muted">{tx('rightsPlayer')}</p></section></div>}
+    {selected && playerEpisode && <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPlayerEpisode(null); }}><section className="dialog player-dialog" role="dialog" aria-modal="true" aria-labelledby="player-heading"><button className="close-button" onClick={() => setPlayerEpisode(null)} aria-label={tx('close')}>×</button><span className="eyebrow">{animeTitle(selected, lang)}</span><h2 id="player-heading">{tx('episodeWord')} {playerEpisode.episode_number}{playerEpisode.title ? ` — ${playerEpisode.title}` : ''}</h2>{playerEpisode.video_url ? (youtubeEmbedUrl(playerEpisode.video_url) ? <iframe className="video-embed" src={youtubeEmbedUrl(playerEpisode.video_url)} title={`${animeTitle(selected, lang)} · ${tx('episodeWord')} ${playerEpisode.episode_number}`} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen /> : <video className="video-player" controls autoPlay src={playerEpisode.video_url} onTimeUpdate={handleVideoTime} onEnded={(event) => saveProgress(event.currentTarget.duration || event.currentTarget.currentTime)} />) : <div className="video-placeholder">{tx('licensedVideo')}</div>}<p className="muted">{tx('rightsPlayer')}</p></section></div>}
 
     {adminOpen && profile?.role === 'admin' && <AdminPanel anime={anime} onClose={() => setAdminOpen(false)} onRefresh={loadData} notify={notify} lang={lang} />}
     {notice && <div className="toast" role="status">{notice}</div>}
@@ -529,7 +675,7 @@ function AdminPanel({ anime, onClose, onRefresh, notify, lang }) {
     <form className="admin-form" onSubmit={saveAnime}><div className="form-grid"><label>{lang === 'ar' ? 'اسم العرض بالعربية' : 'Arabic title'}<input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} required={!draft.title_en} maxLength="180" /></label><label>{lang === 'ar' ? 'اسم العرض بالإنجليزية' : 'English title'}<input value={draft.title_en} onChange={(e) => setDraft({ ...draft, title_en: e.target.value })} required={!draft.title} maxLength="180" /></label><label>{tx('originalTitle')}<input value={draft.original_title} onChange={(e) => setDraft({ ...draft, original_title: e.target.value })} /></label><label>{tx('categories')}<input value={draft.genres} onChange={(e) => setDraft({ ...draft, genres: e.target.value })} placeholder={lang === 'ar' ? 'أكشن، مغامرة' : 'Action, Adventure'} /></label><label>{tx('releaseYear')}<input type="number" min="1900" max="2200" value={draft.year} onChange={(e) => setDraft({ ...draft, year: e.target.value })} /></label><label>{tx('episodeCount')}<input type="number" min="0" value={draft.episode_count} onChange={(e) => setDraft({ ...draft, episode_count: e.target.value })} /></label><label>{tx('status')}<select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}><option value="ongoing">{tx('ongoing')}</option><option value="completed">{tx('ended')}</option><option value="upcoming">{tx('upcoming')}</option></select></label><label className="wide">{lang === 'ar' ? 'النبذة بالعربية' : 'Arabic description'}<textarea value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} rows="3" /></label><label className="wide">{lang === 'ar' ? 'النبذة بالإنجليزية' : 'English description'}<textarea value={draft.description_en} onChange={(e) => setDraft({ ...draft, description_en: e.target.value })} rows="3" /></label><label className="wide">{tx('poster')}<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={(e) => setPoster(e.target.files?.[0] || null)} /></label><label className="check"><input type="checkbox" checked={draft.is_published} onChange={(e) => setDraft({ ...draft, is_published: e.target.checked })} /> {tx('publishTitle')}</label><label className="check"><input type="checkbox" checked={draft.featured} onChange={(e) => setDraft({ ...draft, featured: e.target.checked })} /> {tx('featureTitle')}</label></div><div className="button-row"><button className="primary-button" disabled={busy}>{busy ? (lang === 'ar' ? 'جارٍ الحفظ…' : 'Saving…') : editing ? tx('saveChanges') : tx('addAnime')}</button>{editing && <button type="button" className="secondary-button" onClick={reset}>{tx('cancel')}</button>}</div></form>
     <div className="import-box"><div><strong>{tx('importTitle')}</strong><span>{tx('importHint')}</span></div><input type="file" accept=".csv,.json,text/csv,application/json" onChange={importFile} disabled={busy} /><button className="text-button" onClick={downloadTemplate} type="button">{tx('csvTemplate')}</button></div>
     <div className="tmdb-import-box"><div><strong>{tx('tmdbImport')}</strong><span>{tx('tmdbImportHint')}</span></div><button className="secondary-button" type="button" onClick={syncTmdbCatalog} disabled={busy}>{busy ? tx('tmdbImportBusy') : tx('tmdbImport')}</button>{tmdbMessage && <small>{tmdbMessage}</small>}</div>
-    <details className="episode-admin"><summary>{tx('episodeAdmin')}</summary><form className="admin-form" onSubmit={saveEpisode}><div className="form-grid"><label className="wide">{tx('animeLibrary')}<input value={adminQuery} onChange={(e) => setAdminQuery(e.target.value)} placeholder={lang === 'ar' ? 'ابحث عن العنوان...' : 'Search titles...'} /><select value={episodeDraft.anime_id} onChange={(e) => setEpisodeDraft({ ...episodeDraft, anime_id: e.target.value })} required><option value="">{tx('selectAnime')}</option>{adminEpisodeOptions.map((item) => <option key={item.id} value={item.id}>{animeTitle(item, lang)}</option>)}</select></label><label>{tx('seasonNumber')}<input type="number" min="0" value={episodeDraft.season_number} onChange={(e) => setEpisodeDraft({ ...episodeDraft, season_number: e.target.value })} required /></label><label>{tx('episodeNumber')}<input type="number" min="1" value={episodeDraft.episode_number} onChange={(e) => setEpisodeDraft({ ...episodeDraft, episode_number: e.target.value })} required /></label><label className="wide">{tx('episodeTitle')}<input value={episodeDraft.title} onChange={(e) => setEpisodeDraft({ ...episodeDraft, title: e.target.value })} /></label><label className="wide">{tx('videoUrl')}<input type="url" value={episodeDraft.video_url} onChange={(e) => setEpisodeDraft({ ...episodeDraft, video_url: e.target.value })} placeholder="https://..." /></label><label className="check"><input type="checkbox" checked={episodeDraft.is_published} onChange={(e) => setEpisodeDraft({ ...episodeDraft, is_published: e.target.checked })} /> {tx('publishEpisode')}</label></div><button className="secondary-button" disabled={busy}>{tx('saveEpisode')}</button></form></details>
+    <details className="episode-admin"><summary>{tx('episodeAdmin')}</summary><form className="admin-form" onSubmit={saveEpisode}><div className="form-grid"><label className="wide">{tx('animeLibrary')}<input value={adminQuery} onChange={(e) => setAdminQuery(e.target.value)} placeholder={lang === 'ar' ? 'ابحث عن العنوان...' : 'Search titles...'} /><select value={episodeDraft.anime_id} onChange={(e) => setEpisodeDraft({ ...episodeDraft, anime_id: e.target.value })} required><option value="">{tx('selectAnime')}</option>{adminEpisodeOptions.map((item) => <option key={item.id} value={item.id}>{animeTitle(item, lang)}</option>)}</select></label><label>{tx('seasonNumber')}<input type="number" min="0" value={episodeDraft.season_number} onChange={(e) => setEpisodeDraft({ ...episodeDraft, season_number: e.target.value })} required /></label><label>{tx('episodeNumber')}<input type="number" min="1" value={episodeDraft.episode_number} onChange={(e) => setEpisodeDraft({ ...episodeDraft, episode_number: e.target.value })} required /></label><label className="wide">{tx('episodeTitle')}<input value={episodeDraft.title} onChange={(e) => setEpisodeDraft({ ...episodeDraft, title: e.target.value })} /></label><label className="wide">{tx('licensedVideoUrl')}<input type="url" value={episodeDraft.video_url} onChange={(e) => setEpisodeDraft({ ...episodeDraft, video_url: e.target.value })} placeholder="https://youtu.be/... أو https://...mp4" /></label><label className="check"><input type="checkbox" checked={episodeDraft.is_published} onChange={(e) => setEpisodeDraft({ ...episodeDraft, is_published: e.target.checked })} /> {tx('publishEpisode')}</label></div><button className="secondary-button" disabled={busy}>{tx('saveEpisode')}</button></form></details>
     {adminError && <div className="form-error">{adminError}</div>}
     <div className="admin-title-list"><strong>{tx('titleCount')} ({anime.length})</strong><input className="admin-search" value={adminQuery} onChange={(e) => setAdminQuery(e.target.value)} placeholder={lang === 'ar' ? 'ابحث في العناوين...' : 'Search titles...'} />{adminTitleRows.length ? adminTitleRows.map((item) => <div className="admin-row" key={item.id}><span>{animeTitle(item, lang)}<small>{item.is_published ? tx('published') : tx('draft')} · {item.year || '—'}</small></span><button onClick={() => edit(item)}>{tx('edit')}</button><button className="danger-button" onClick={() => deleteAnime(item)}>{tx('delete')}</button></div>) : <p className="muted">{tx('noAnime')}</p>}{matchingAnime.length > adminTitleRows.length && <small className="muted">{lang === 'ar' ? `نعرض أول 100 نتيجة من ${matchingAnime.length}.` : `Showing the first 100 of ${matchingAnime.length} matches.`}</small>}</div>
   </section></div>;

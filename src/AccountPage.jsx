@@ -21,6 +21,8 @@ export default function AccountPage({
   onUploadAvatar,
   onOpenAnime,
   onShowWatchlist,
+  onOpenPublicProfile,
+  rankLabel,
   onRequestPasswordReset,
   onSignIn,
   onSignOut,
@@ -77,12 +79,14 @@ export default function AccountPage({
             <div className="account-name-line">
               <h2>{display}</h2>
               <span className="account-role">{profile?.role === 'admin' ? tx('adminRole') : tx('memberRole')}</span>
+              {profile?.role !== 'admin' && <span className="account-role social-rank">{rankLabel}</span>}
             </div>
             <p>{user.email}</p>
           </div>
         </div>
         <div className="account-banner-actions">
           <button className="secondary-button" onClick={onShowWatchlist}>{tx('watchlist')}</button>
+          <button className="secondary-button" onClick={onOpenPublicProfile}>{tx('publicProfile')}</button>
           <button className="quiet-button" onClick={onSignOut}>{tx('signOut')}</button>
         </div>
       </section>
