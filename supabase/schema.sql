@@ -50,13 +50,20 @@ create table if not exists public.anime (
   id uuid primary key default gen_random_uuid(),
   slug text not null unique,
   title text not null,
+  title_ar text,
+  title_en text,
   original_title text,
   description text not null default '',
+  description_ar text,
+  description_en text,
   year integer check (year is null or year between 1900 and 2200),
   genres text[] not null default '{}',
   episode_count integer not null default 0 check (episode_count >= 0),
   status text not null default 'ongoing' check (status in ('ongoing', 'completed', 'upcoming')),
   poster_path text,
+  tmdb_id bigint unique,
+  tmdb_synced_at timestamptz,
+  episodes_synced_at timestamptz,
   is_published boolean not null default false,
   featured boolean not null default false,
   created_at timestamptz not null default now(),
@@ -70,14 +77,28 @@ create index if not exists anime_title_search_idx on public.anime using gin (to_
 create table if not exists public.episodes (
   id uuid primary key default gen_random_uuid(),
   anime_id uuid not null references public.anime (id) on delete cascade,
+  tmdb_id bigint unique,
+  season_number integer not null default 1 check (season_number >= 0),
   episode_number integer not null check (episode_number > 0),
   title text not null default '',
+  title_ar text,
+  title_en text,
+  air_date date,
+  tmdb_synced_at timestamptz,
   video_url text,
   is_published boolean not null default false,
   created_at timestamptz not null default now(),
-  unique (anime_id, episode_number)
+  unique (anime_id, season_number, episode_number)
 );
-create index if not exists episodes_anime_order_idx on public.episodes (anime_id, episode_number);
+create index if not exists episodes_anime_order_idx on public.episodes (anime_id, season_number, episode_number);
+
+create table if not exists public.tmdb_sync_state (
+  key text primary key,
+  value jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table public.tmdb_sync_state enable row level security;
+revoke all on public.tmdb_sync_state from anon, authenticated;
 
 create table if not exists public.watchlist (
   user_id uuid not null references auth.users (id) on delete cascade,

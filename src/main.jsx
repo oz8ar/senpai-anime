@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { isSupabaseConfigured, supabase } from './supabase.js';
+import { animeDescription, animeTitle, genreLabel, t } from './i18n.js';
 import './style.css';
 
 const DEFAULT_GENRES = ['أكشن', 'مغامرة', 'خيال', 'غموض', 'دراما', 'رومانسي', 'كوميدي', 'خيال علمي', 'رياضي'];
@@ -46,17 +47,22 @@ function importValue(row, names) {
 }
 
 function toAnimeRow(row, index) {
-  const title = String(importValue(row, ['title', 'name', 'اسم', 'اسم الانمي', 'اسم الأنمي'])).trim();
+  const title = String(importValue(row, ['title', 'name', 'title_ar', 'arabic_title', 'اسم', 'اسم الانمي', 'اسم الأنمي'])).trim();
+  const titleEn = String(importValue(row, ['title_en', 'english_title', 'name_en'])).trim();
   if (!title) return null;
   const rawGenre = String(importValue(row, ['genre', 'category', 'التصنيف', 'النوع']) || 'مغامرة').trim();
   const genres = rawGenre.split(/[|;،]/).map((genre) => GENRE_MAP[genre.trim().toLowerCase()] || genre.trim()).filter(Boolean);
   const yearValue = Number(importValue(row, ['year', 'release_year', 'السنة', 'سنة الإصدار']));
   const episodeValue = Number(importValue(row, ['episodes', 'episode_count', 'عدد الحلقات', 'الحلقات']));
+  const description = String(importValue(row, ['description', 'synopsis', 'desc', 'الوصف', 'النبذة']) || '').trim();
   return {
     slug: `${slugify(title)}-${yearValue || new Date().getFullYear()}`,
     title,
+    title_ar: title,
+    title_en: titleEn || null,
     original_title: String(importValue(row, ['original_title', 'japanese_title'])).trim() || null,
-    description: String(importValue(row, ['description', 'synopsis', 'desc', 'الوصف', 'النبذة']) || '').trim(),
+    description,
+    description_ar: description,
     year: yearValue >= 1900 && yearValue <= 2200 ? yearValue : null,
     genres,
     episode_count: Number.isInteger(episodeValue) && episodeValue >= 0 ? episodeValue : 0,
@@ -86,7 +92,17 @@ function App() {
   const [adminOpen, setAdminOpen] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [sort, setSort] = useState('newest');
+  const [lang, setLang] = useState(() => localStorage.getItem('senpai-language') === 'en' ? 'en' : 'ar');
+  const [episodesLoading, setEpisodesLoading] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(48);
   const progressSavedAt = useRef(0);
+  const tx = (key) => t(lang, key);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    localStorage.setItem('senpai-language', lang);
+  }, [lang]);
 
   const notify = useCallback((message) => {
     setNotice(message);
@@ -96,11 +112,21 @@ function App() {
   const loadData = useCallback(async () => {
     if (!supabase) return;
     setLoading(true); setError('');
-    const { data: titles, error: titleError } = await supabase.from('anime').select('*').order('created_at', { ascending: false });
-    if (titleError) { setError(`تعذر تحميل المكتبة: ${titleError.message}`); setAnime([]); setLoading(false); return; }
-    setAnime(titles || []);
-    const { data: allRatings } = await supabase.from('ratings').select('user_id,anime_id,score');
-    setRatings(allRatings || []);
+    const titles = [];
+    for (let from = 0; ; from += 1000) {
+      const { data: batch, error: titleError } = await supabase.from('anime').select('*').order('created_at', { ascending: false }).range(from, from + 999);
+      if (titleError) { setError(`تعذر تحميل المكتبة: ${titleError.message}`); setAnime([]); setLoading(false); return; }
+      titles.push(...(batch || []));
+      if (!batch || batch.length < 1000) break;
+    }
+    setAnime(titles);
+    const allRatings = [];
+    for (let from = 0; ; from += 1000) {
+      const { data: batch } = await supabase.from('ratings').select('user_id,anime_id,score').order('updated_at', { ascending: false }).range(from, from + 999);
+      allRatings.push(...(batch || []));
+      if (!batch || batch.length < 1000) break;
+    }
+    setRatings(allRatings);
     if (user) {
       const [listResult, progressResult] = await Promise.all([
         supabase.from('watchlist').select('anime_id').eq('user_id', user.id),
@@ -132,15 +158,19 @@ function App() {
   }, [user]);
 
   useEffect(() => { loadData(); }, [loadData]);
+  useEffect(() => { setVisibleCount(48); }, [query, genre, page, sort, lang]);
 
-  const genres = useMemo(() => ['الكل', ...new Set(anime.flatMap((item) => item.genres || []))], [anime]);
+  const genres = useMemo(() => [tx('all'), ...new Set(anime.flatMap((item) => item.genres || []).map((item) => genreLabel(item, lang)))], [anime, lang]);
   const visibleAnime = useMemo(() => {
-    let result = anime.filter((item) => (genre === 'الكل' || item.genres?.includes(genre)) && `${item.title} ${item.original_title || ''} ${(item.genres || []).join(' ')}`.toLowerCase().includes(query.toLowerCase()));
+    let result = anime.filter((item) => {
+      const itemGenres = (item.genres || []).map((value) => genreLabel(value, lang));
+      return (genre === tx('all') || itemGenres.includes(genre)) && `${animeTitle(item, lang)} ${item.title || ''} ${item.title_en || ''} ${item.title_ar || ''} ${item.original_title || ''} ${itemGenres.join(' ')}`.toLowerCase().includes(query.toLowerCase());
+    });
     if (page === 'list') result = result.filter((item) => watchlist.includes(item.id));
     if (sort === 'year') result = [...result].sort((a, b) => (b.year || 0) - (a.year || 0));
     else result = [...result].sort((a, b) => Number(b.featured) - Number(a.featured) || new Date(b.created_at) - new Date(a.created_at));
     return result;
-  }, [anime, genre, query, page, sort, watchlist]);
+  }, [anime, genre, query, page, sort, watchlist, lang]);
   const featured = anime.find((item) => item.featured) || anime[0];
 
   async function submitAuth(event) {
@@ -149,24 +179,24 @@ function App() {
     if (authMode === 'reset') {
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
       if (resetError) { setError(resetError.message); return; }
-      setAuthOpen(false); notify('أرسلنا رابط تغيير كلمة المرور إلى بريدك.'); return;
+      setAuthOpen(false); notify(lang === 'ar' ? 'أرسلنا رابط تغيير كلمة المرور إلى بريدك.' : 'Password reset link sent to your email.'); return;
     }
     if (authMode === 'update') {
       const { error: updateError } = await supabase.auth.updateUser({ password });
       if (updateError) { setError(updateError.message); return; }
-      setAuthOpen(false); notify('تم تغيير كلمة المرور.'); return;
+      setAuthOpen(false); notify(lang === 'ar' ? 'تم تغيير كلمة المرور.' : 'Password updated.'); return;
     }
     const result = authMode === 'signup'
       ? await supabase.auth.signUp({ email, password, options: { data: { display_name: displayName }, emailRedirectTo: window.location.origin } })
       : await supabase.auth.signInWithPassword({ email, password });
     if (result.error) { setError(result.error.message); return; }
-    if (authMode === 'signup' && !result.data.session) { notify('افحص بريدك واضغط رابط التأكيد، ثم ارجع لتسجيل الدخول.'); setAuthOpen(false); return; }
-    setAuthOpen(false); notify(authMode === 'signup' ? 'تم إنشاء الحساب.' : 'تم تسجيل الدخول.');
+    if (authMode === 'signup' && !result.data.session) { notify(lang === 'ar' ? 'افحص بريدك واضغط رابط التأكيد، ثم ارجع لتسجيل الدخول.' : 'Check your email, confirm your account, then sign in.'); setAuthOpen(false); return; }
+    setAuthOpen(false); notify(authMode === 'signup' ? (lang === 'ar' ? 'تم إنشاء الحساب.' : 'Account created.') : (lang === 'ar' ? 'تم تسجيل الدخول.' : 'Signed in.'));
   }
 
   async function signOut() {
     const { error: signOutError } = await supabase.auth.signOut();
-    if (signOutError) setError(signOutError.message); else { setPage('home'); notify('تم تسجيل الخروج.'); }
+    if (signOutError) setError(signOutError.message); else { setPage('home'); notify(lang === 'ar' ? 'تم تسجيل الخروج.' : 'Signed out.'); }
   }
 
   async function toggleWatchlist(item) {
@@ -177,7 +207,7 @@ function App() {
       : await supabase.from('watchlist').insert({ user_id: user.id, anime_id: item.id });
     if (result.error) { setError(result.error.message); return; }
     setWatchlist((current) => exists ? current.filter((id) => id !== item.id) : [...current, item.id]);
-    notify(exists ? 'حذفنا العنوان من قائمتك.' : 'أضفنا العنوان إلى قائمتك.');
+    notify(exists ? (lang === 'ar' ? 'حذفنا العنوان من قائمتك.' : 'Removed from your list.') : (lang === 'ar' ? 'أضفنا العنوان إلى قائمتك.' : 'Added to your list.'));
   }
 
   async function rateAnime(item, score) {
@@ -185,13 +215,25 @@ function App() {
     const { error: ratingError } = await supabase.from('ratings').upsert({ user_id: user.id, anime_id: item.id, score, updated_at: new Date().toISOString() }, { onConflict: 'user_id,anime_id' });
     if (ratingError) { setError(ratingError.message); return; }
     setRatings((current) => [...current.filter((rating) => rating.anime_id !== item.id || rating.user_id !== user.id), { anime_id: item.id, score, user_id: user.id }]);
-    notify('حُفظ تقييمك.');
+    notify(lang === 'ar' ? 'حُفظ تقييمك.' : 'Your rating was saved.');
   }
 
   async function openTitle(item) {
-    setSelected(item); setEpisodes([]); setError('');
-    const { data, error: episodeError } = await supabase.from('episodes').select('*').eq('anime_id', item.id).order('episode_number');
-    if (episodeError) setError(episodeError.message); else setEpisodes(data || []);
+    setSelected(item); setEpisodes([]); setError(''); setEpisodesLoading(Boolean(item.tmdb_id));
+    const loadEpisodes = () => supabase.from('episodes').select('*').eq('anime_id', item.id).order('season_number').order('episode_number');
+    let result = await loadEpisodes();
+    if (!result.error && item.tmdb_id) {
+      const syncedAt = item.episodes_synced_at ? new Date(item.episodes_synced_at).getTime() : 0;
+      if (!result.data?.length || Date.now() - syncedAt > 12 * 60 * 60 * 1000) {
+        try {
+          const response = await fetch('/api/tmdb-sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'episodes', animeId: item.id }) });
+          if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.error || `HTTP ${response.status}`); }
+          result = await loadEpisodes();
+        } catch (cause) { setError(`${lang === 'ar' ? 'تعذر تحديث بيانات الحلقات' : 'Could not refresh episode details'}: ${cause.message}`); }
+      }
+    }
+    if (result.error) setError(result.error.message); else setEpisodes(result.data || []);
+    setEpisodesLoading(false);
   }
 
   async function saveProgress(position, episode = playerEpisode) {
@@ -207,76 +249,86 @@ function App() {
     if (now - progressSavedAt.current > 15000) { progressSavedAt.current = now; saveProgress(event.currentTarget.currentTime); }
   }
 
-  if (!isSupabaseConfigured) return <SetupScreen />;
+  if (!isSupabaseConfigured) return <SetupScreen lang={lang} onLanguageChange={setLang} />;
 
   return <div className="app-shell">
     <aside className={`sidebar ${mobileMenu ? 'sidebar-open' : ''}`}>
       <a className="brand" href="#home" onClick={() => { setPage('home'); setMobileMenu(false); }}><span className="brand-mark">✦</span><span>سِنباي<span className="pink">.</span></span></a>
-      <div className="side-heading">التنقل</div>
-      <button className={`side-link ${page === 'home' ? 'active' : ''}`} onClick={() => { setPage('home'); setMobileMenu(false); }}>⌂ <span>الرئيسية</span></button>
-      <button className={`side-link ${page === 'list' ? 'active' : ''}`} onClick={() => { setPage('list'); setMobileMenu(false); }}>♡ <span>قائمتي</span><small>{watchlist.length}</small></button>
-      {profile?.role === 'admin' && <button className="side-link admin-link" onClick={() => setAdminOpen(true)}>＋ <span>إدارة المحتوى</span></button>}
-      <div className="side-heading">التصنيفات</div>
+      <div className="side-heading">{tx('nav')}</div>
+      <button className={`side-link ${page === 'home' ? 'active' : ''}`} onClick={() => { setPage('home'); setMobileMenu(false); }}>⌂ <span>{tx('home')}</span></button>
+      <button className={`side-link ${page === 'list' ? 'active' : ''}`} onClick={() => { setPage('list'); setMobileMenu(false); }}>♡ <span>{tx('watchlist')}</span><small>{watchlist.length}</small></button>
+      {profile?.role === 'admin' && <button className="side-link admin-link" onClick={() => setAdminOpen(true)}>＋ <span>{tx('manage')}</span></button>}
+      <div className="side-heading">{tx('genres')}</div>
       <div className="genre-links">{genres.slice(1).map((item) => <button key={item} className={genre === item ? 'selected' : ''} onClick={() => { setGenre(item); setPage('home'); setMobileMenu(false); }}>{item}</button>)}</div>
-      <div className="side-note"><strong>مساحة آمنة لعشاق الأنمي</strong><span>أضف عناوينك ومصادرك المرخّصة من لوحة الإدارة.</span></div>
+      <div className="side-note"><strong>{tx('safeTitle')}</strong><span>{tx('safeBody')}</span></div>
     </aside>
     <main className="main-content">
       <header className="topbar">
-        <button className="menu-button" aria-label="القائمة" onClick={() => setMobileMenu((open) => !open)}>☰</button>
-        <nav><button className={page === 'home' ? 'active' : ''} onClick={() => setPage('home')}>الرئيسية</button><button onClick={() => setPage('home')}>المكتبة</button><button className={page === 'list' ? 'active' : ''} onClick={() => setPage('list')}>قائمتي</button></nav>
-        <div className="top-tools"><label className="search-field"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="ابحث عن أنمي..." /></label>
-          {profile?.role === 'admin' && <button className="admin-icon" title="إدارة المحتوى" onClick={() => setAdminOpen(true)}>＋</button>}
-          {user ? <div className="user-controls"><span className="user-name">{profile?.display_name || user.email}</span><button className="user-avatar" title="تسجيل الخروج" onClick={signOut}>{(profile?.display_name || user.email || 'س').slice(0, 1)}</button></div> : <button className="login-button" onClick={() => { setAuthMode('signin'); setAuthOpen(true); }}>دخول / حساب جديد</button>}
+        <button className="menu-button" aria-label={tx('menu')} onClick={() => setMobileMenu((open) => !open)}>☰</button>
+        <nav><button className={page === 'home' ? 'active' : ''} onClick={() => setPage('home')}>{tx('home')}</button><button onClick={() => setPage('home')}>{tx('library')}</button><button className={page === 'list' ? 'active' : ''} onClick={() => setPage('list')}>{tx('watchlist')}</button></nav>
+        <div className="top-tools"><label className="search-field"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx('search')} /></label>
+          <select className="language-select" aria-label={lang === 'ar' ? 'لغة الموقع' : 'Site language'} value={lang} onChange={(event) => { const nextLanguage = event.target.value; setLang(nextLanguage); setGenre(nextLanguage === 'ar' ? 'الكل' : 'All'); }}><option value="ar">العربية</option><option value="en">English</option></select>
+          {profile?.role === 'admin' && <button className="admin-icon" title={tx('manage')} onClick={() => setAdminOpen(true)}>＋</button>}
+          {user ? <div className="user-controls"><span className="user-name">{profile?.display_name || user.email}</span><button className="user-avatar" title={lang === 'ar' ? 'تسجيل الخروج' : 'Sign out'} onClick={signOut}>{(profile?.display_name || user.email || 'س').slice(0, 1)}</button></div> : <button className="login-button" onClick={() => { setAuthMode('signin'); setAuthOpen(true); }}>{tx('login')}</button>}
         </div>
       </header>
       <div className="content-wrap">
-        {error && <div className="alert" role="alert"><span>{error}</span><button onClick={() => setError('')}>إغلاق</button></div>}
+        {error && <div className="alert" role="alert"><span>{error}</span><button onClick={() => setError('')}>{tx('close')}</button></div>}
         {page === 'home' && featured && <section className="hero" style={{ '--hero-image': featured.poster_path ? `url("${posterUrl(featured.poster_path)}")` : PALETTE[0] }}>
-          <div className="hero-shade"><span className="eyebrow">{featured.featured ? 'اختيار الإدارة' : 'من المكتبة'}</span><h1>{featured.title}</h1><p>{featured.description || 'اكتشف هذا العنوان وتعرّف على تفاصيله وحلقاته.'}</p><div className="hero-meta">{(featured.genres || []).slice(0, 3).join(' · ')} <span>{featured.year || '—'}</span><span>{featured.episode_count || '—'} حلقة</span></div><div className="hero-actions"><button className="primary-button" onClick={() => openTitle(featured)}>عرض التفاصيل</button><button className="secondary-button" onClick={() => toggleWatchlist(featured)}>{watchlist.includes(featured.id) ? '✓ في قائمتي' : '＋ قائمتي'}</button></div></div>
+          <div className="hero-shade"><span className="eyebrow">{featured.featured ? tx('featured') : tx('fromLibrary')}</span><h1>{animeTitle(featured, lang)}</h1><p>{animeDescription(featured, lang) || tx('discover')}</p><div className="hero-meta">{(featured.genres || []).slice(0, 3).map((item) => genreLabel(item, lang)).join(' · ')} <span>{featured.year || '—'}</span><span>{featured.episode_count || '—'} {tx('episode')}</span></div><div className="hero-actions"><button className="primary-button" onClick={() => openTitle(featured)}>{tx('details')}</button><button className="secondary-button" onClick={() => toggleWatchlist(featured)}>{watchlist.includes(featured.id) ? tx('inWatchlist') : tx('addWatchlist')}</button></div></div>
         </section>}
-        <div className="genre-chips"><button className={genre === 'الكل' ? 'on' : ''} onClick={() => setGenre('الكل')}>الكل</button>{genres.slice(1).map((item) => <button key={item} className={genre === item ? 'on' : ''} onClick={() => setGenre(item)}>{item}</button>)}</div>
-        <section className="section-block"><div className="section-header"><div><span className="eyebrow">{page === 'list' ? 'حسابك' : 'اكتشف عالمك'}</span><h2>{page === 'list' ? 'قائمتي' : 'مكتبة الأنمي'}</h2></div><label className="sort-select">الترتيب<select value={sort} onChange={(event) => setSort(event.target.value)}><option value="newest">الأحدث</option><option value="year">سنة الإصدار</option></select></label></div>
-          {loading ? <div className="empty-state">جارٍ تحميل المكتبة…</div> : visibleAnime.length ? <div className="anime-grid">{visibleAnime.map((item) => <AnimeCard key={item.id} item={item} ratings={ratings} onOpen={openTitle} onSave={toggleWatchlist} saved={watchlist.includes(item.id)} />)}</div> : <div className="empty-state">{page === 'list' ? 'قائمتك فارغة. افتح عنوانًا واضغط «قائمتي» لإضافته.' : 'لا توجد عناوين منشورة بعد. سجّل دخول حساب المدير وأضف محتواك من لوحة الإدارة.'}</div>}
+        <div className="genre-chips"><button className={genre === tx('all') ? 'on' : ''} onClick={() => setGenre(tx('all'))}>{tx('all')}</button>{genres.slice(1).map((item) => <button key={item} className={genre === item ? 'on' : ''} onClick={() => setGenre(item)}>{item}</button>)}</div>
+        <section className="section-block"><div className="section-header"><div><span className="eyebrow">{page === 'list' ? tx('account') : tx('discover')}</span><h2>{page === 'list' ? tx('watchlist') : tx('animeLibrary')}</h2></div><label className="sort-select">{tx('sort')}<select value={sort} onChange={(event) => setSort(event.target.value)}><option value="newest">{tx('newest')}</option><option value="year">{tx('releaseYear')}</option></select></label></div>
+          {loading ? <div className="empty-state">{tx('loadingLibrary')}</div> : visibleAnime.length ? <><div className="anime-grid">{visibleAnime.slice(0, visibleCount).map((item) => <AnimeCard key={item.id} item={item} ratings={ratings} onOpen={openTitle} onSave={toggleWatchlist} saved={watchlist.includes(item.id)} lang={lang} />)}</div>{visibleAnime.length > visibleCount && <div className="load-more-wrap"><button className="secondary-button" onClick={() => setVisibleCount((count) => count + 48)}>{tx('loadMore')}</button></div>}</> : <div className="empty-state">{page === 'list' ? tx('emptyList') : tx('emptyCatalog')}</div>}
         </section>
-        {progress.length > 0 && page === 'home' && <section className="section-block"><div className="section-header"><div><span className="eyebrow">محفوظ في حسابك</span><h2>تابع المشاهدة</h2></div></div><div className="progress-list">{progress.slice(0, 6).map((entry) => { const item = anime.find((title) => title.id === entry.anime_id); return item ? <button key={entry.anime_id} className="progress-card" onClick={() => openTitle(item)}><span className="progress-poster" style={{ backgroundImage: posterUrl(item.poster_path) ? `url("${posterUrl(item.poster_path)}")` : PALETTE[1] }} /><span><strong>{item.title}</strong><small>الحلقة {entry.episode_number} · عند {Math.floor(entry.position_seconds / 60)} دقيقة</small></span></button> : null; })}</div></section>}
-        <footer className="site-footer"><span>© {new Date().getFullYear()} سِنباي</span><span>المشاهدة متاحة فقط للمحتوى الذي تملك حق عرضه.</span></footer>
+        {progress.length > 0 && page === 'home' && <section className="section-block"><div className="section-header"><div><span className="eyebrow">{tx('savedForYou')}</span><h2>{tx('continueWatching')}</h2></div></div><div className="progress-list">{progress.slice(0, 6).map((entry) => { const item = anime.find((title) => title.id === entry.anime_id); return item ? <button key={entry.anime_id} className="progress-card" onClick={() => openTitle(item)}><span className="progress-poster" style={{ backgroundImage: posterUrl(item.poster_path) ? `url("${posterUrl(item.poster_path)}")` : PALETTE[1] }} /><span><strong>{animeTitle(item, lang)}</strong><small>{tx('episode')} {entry.episode_number} · {lang === 'ar' ? 'عند' : 'at'} {Math.floor(entry.position_seconds / 60)} {tx('minute')}</small></span></button> : null; })}</div></section>}
+        <footer className="site-footer"><span>© {new Date().getFullYear()} {lang === 'ar' ? 'سِنباي' : 'Senpai'}</span><span>{tx('rightsFooter')}</span><details className="tmdb-about"><summary>{lang === 'ar' ? 'المصادر' : 'Credits'}</summary><a className="tmdb-credit" href="https://www.themoviedb.org/" target="_blank" rel="noreferrer"><img className="tmdb-logo" src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_square_2-d537fb228cf3ded904ef09b136fe3fec72548ebc1fea3fbbd1ad9e36364db38b.svg" alt="TMDB" />{tx('tmdbAttribution')}</a></details></footer>
       </div>
     </main>
 
-    {authOpen && <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthOpen(false); }}><section className="dialog auth-dialog" role="dialog" aria-modal="true" aria-labelledby="auth-heading"><button className="close-button" onClick={() => setAuthOpen(false)} aria-label="إغلاق">×</button><span className="eyebrow">حساب سِنباي</span><h2 id="auth-heading">{authMode === 'signup' ? 'إنشاء حساب' : authMode === 'reset' ? 'استعادة كلمة المرور' : authMode === 'update' ? 'اختر كلمة مرور جديدة' : 'تسجيل الدخول'}</h2><p>قائمتك وتقدمك مرتبطان بحسابك ويمكن الوصول إليهما من أجهزتك.</p><form onSubmit={submitAuth} className="stack-form">{authMode === 'signup' && <label>الاسم<input name="displayName" autoComplete="name" required minLength="2" /></label>}{authMode !== 'update' && <label>البريد الإلكتروني<input name="email" type="email" autoComplete="email" required /></label>}{authMode !== 'reset' && <label>{authMode === 'update' ? 'كلمة المرور الجديدة' : 'كلمة المرور'}<input name="password" type="password" autoComplete={authMode === 'signup' || authMode === 'update' ? 'new-password' : 'current-password'} required={authMode !== 'reset'} minLength="8" /></label>}<button className="primary-button" type="submit">{authMode === 'signup' ? 'إنشاء الحساب' : authMode === 'reset' ? 'إرسال رابط الاستعادة' : authMode === 'update' ? 'حفظ كلمة المرور' : 'دخول'}</button></form>{authMode === 'signin' && <div className="switch-auth"><button onClick={() => setAuthMode('reset')}>نسيت كلمة المرور؟</button></div>}{authMode !== 'reset' && authMode !== 'update' && <div className="switch-auth">{authMode === 'signup' ? 'لديك حساب؟' : 'مستخدم جديد؟'} <button onClick={() => setAuthMode(authMode === 'signup' ? 'signin' : 'signup')}>{authMode === 'signup' ? 'تسجيل الدخول' : 'إنشاء حساب'}</button></div>}{error && <p className="form-error">{error}</p>}</section></div>}
+    {authOpen && <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthOpen(false); }}><section className="dialog auth-dialog" role="dialog" aria-modal="true" aria-labelledby="auth-heading"><button className="close-button" onClick={() => setAuthOpen(false)} aria-label={tx('close')}>×</button><span className="eyebrow">{tx('accountTitle')}</span><h2 id="auth-heading">{authMode === 'signup' ? tx('signup') : authMode === 'reset' ? tx('reset') : authMode === 'update' ? tx('newPasswordTitle') : tx('signin')}</h2><p>{tx('authDescription')}</p><form onSubmit={submitAuth} className="stack-form">{authMode === 'signup' && <label>{tx('name')}<input name="displayName" autoComplete="name" required minLength="2" /></label>}{authMode !== 'update' && <label>{tx('email')}<input name="email" type="email" autoComplete="email" required /></label>}{authMode !== 'reset' && <label>{authMode === 'update' ? tx('passwordNew') : tx('password')}<input name="password" type="password" autoComplete={authMode === 'signup' || authMode === 'update' ? 'new-password' : 'current-password'} required={authMode !== 'reset'} minLength="8" /></label>}<button className="primary-button" type="submit">{authMode === 'signup' ? tx('submitSignup') : authMode === 'reset' ? tx('submitReset') : authMode === 'update' ? tx('submitPassword') : tx('submitSignin')}</button></form>{authMode === 'signin' && <div className="switch-auth"><button onClick={() => setAuthMode('reset')}>{tx('forgotPassword')}</button></div>}{authMode !== 'reset' && authMode !== 'update' && <div className="switch-auth">{authMode === 'signup' ? tx('haveAccount') : tx('newUser')} <button onClick={() => setAuthMode(authMode === 'signup' ? 'signin' : 'signup')}>{authMode === 'signup' ? tx('signin') : tx('createAccount')}</button></div>}{error && <p className="form-error">{error}</p>}</section></div>}
 
-    {selected && !playerEpisode && <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}><section className="dialog detail-dialog" role="dialog" aria-modal="true" aria-labelledby="detail-heading"><button className="close-button" onClick={() => setSelected(null)} aria-label="إغلاق">×</button><div className="detail-layout"><div className="detail-poster" style={{ backgroundImage: posterUrl(selected.poster_path) ? `url("${posterUrl(selected.poster_path)}")` : PALETTE[0] }} /><div><span className="eyebrow">{(selected.genres || []).join(' · ')}</span><h2 id="detail-heading">{selected.title}</h2>{selected.original_title && <div className="muted">{selected.original_title}</div>}<p>{selected.description || 'لا توجد نبذة لهذا العنوان حتى الآن.'}</p><div className="detail-meta">{selected.year || '—'} · {selected.episode_count || 0} حلقة · {selected.status === 'completed' ? 'مكتمل' : selected.status === 'upcoming' ? 'قادم' : 'يعرض الآن'}</div><div className="detail-actions"><button className="secondary-button" onClick={() => toggleWatchlist(selected)}>{watchlist.includes(selected.id) ? '✓ في قائمتي' : '＋ قائمتي'}</button><div className="stars" aria-label="تقييم من خمس نجوم">{[1,2,3,4,5].map((score) => <button key={score} className={ratings.find((rating) => rating.user_id === user?.id && rating.anime_id === selected.id)?.score >= score ? 'star on' : 'star'} onClick={() => rateAnime(selected, score)} aria-label={`تقييم ${score} من 5`}>★</button>)}</div></div></div></div>
-          <div className="episodes-heading"><h3>الحلقات</h3>{episodes.length === 0 && <span className="muted">لا توجد حلقات منشورة لهذا العنوان.</span>}</div><div className="episode-grid">{episodes.map((episode) => <button key={episode.id} className="episode-button" disabled={!episode.video_url} onClick={() => { setPlayerEpisode(episode); progressSavedAt.current = 0; }}>▶ الحلقة {episode.episode_number}{episode.title ? ` — ${episode.title}` : ''}</button>)}</div>
+    {selected && !playerEpisode && <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}><section className="dialog detail-dialog" role="dialog" aria-modal="true" aria-labelledby="detail-heading"><button className="close-button" onClick={() => setSelected(null)} aria-label={tx('close')}>×</button><div className="detail-layout"><div className="detail-poster" style={{ backgroundImage: posterUrl(selected.poster_path) ? `url("${posterUrl(selected.poster_path)}")` : PALETTE[0] }} /><div><span className="eyebrow">{(selected.genres || []).map((item) => genreLabel(item, lang)).join(' · ')}</span><h2 id="detail-heading">{animeTitle(selected, lang)}</h2>{selected.original_title && <div className="muted">{selected.original_title}</div>}<p>{animeDescription(selected, lang) || tx('noSynopsis')}</p><div className="detail-meta">{selected.year || '—'} · {selected.episode_count || 0} {tx('episode')} · {selected.status === 'completed' ? tx('ended') : selected.status === 'upcoming' ? tx('upcoming') : tx('ongoing')}</div><div className="detail-actions"><button className="secondary-button" onClick={() => toggleWatchlist(selected)}>{watchlist.includes(selected.id) ? tx('inWatchlist') : tx('addWatchlist')}</button><div className="stars" aria-label={lang === 'ar' ? 'تقييم من خمس نجوم' : 'Five star rating'}>{[1,2,3,4,5].map((score) => <button key={score} className={ratings.find((rating) => rating.user_id === user?.id && rating.anime_id === selected.id)?.score >= score ? 'star on' : 'star'} onClick={() => rateAnime(selected, score)} aria-label={`${score} / 5`}>★</button>)}</div></div></div></div>
+          <div className="episodes-heading"><h3>{lang === 'ar' ? 'الحلقات' : 'Episodes'}</h3>{episodesLoading ? <span className="muted">{tx('syncingEpisodes')}</span> : episodes.length === 0 && <span className="muted">{tx('noEpisodes')}</span>}</div><div className="episode-grid">{episodes.map((episode) => <button key={episode.id} className="episode-button" disabled={!episode.video_url} onClick={() => { setPlayerEpisode(episode); progressSavedAt.current = 0; }}>{episode.season_number > 0 ? `${tx('season')} ${episode.season_number} · ` : ''}{tx('episodeWord')} {episode.episode_number}{(lang === 'ar' ? episode.title_ar || episode.title : episode.title_en || episode.title) ? ` — ${lang === 'ar' ? episode.title_ar || episode.title : episode.title_en || episode.title}` : ''}{episode.air_date ? ` · ${episode.air_date}` : ''}</button>)}</div>
         </section></div>}
 
-    {selected && playerEpisode && <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPlayerEpisode(null); }}><section className="dialog player-dialog" role="dialog" aria-modal="true" aria-labelledby="player-heading"><button className="close-button" onClick={() => setPlayerEpisode(null)} aria-label="إغلاق">×</button><span className="eyebrow">{selected.title}</span><h2 id="player-heading">الحلقة {playerEpisode.episode_number}{playerEpisode.title ? ` — ${playerEpisode.title}` : ''}</h2>{playerEpisode.video_url ? <video className="video-player" controls autoPlay src={playerEpisode.video_url} onTimeUpdate={handleVideoTime} onEnded={(event) => saveProgress(event.currentTarget.duration || event.currentTarget.currentTime)} /> : <div className="video-placeholder">أضف رابط فيديو مرخّص لهذه الحلقة من لوحة الإدارة.</div>}<p className="muted">استخدم فقط مصادر بث تملك حق نشرها. تقدم المشاهدة يحفظ في حساب المستخدم.</p></section></div>}
+    {selected && playerEpisode && <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPlayerEpisode(null); }}><section className="dialog player-dialog" role="dialog" aria-modal="true" aria-labelledby="player-heading"><button className="close-button" onClick={() => setPlayerEpisode(null)} aria-label={tx('close')}>×</button><span className="eyebrow">{animeTitle(selected, lang)}</span><h2 id="player-heading">{tx('episodeWord')} {playerEpisode.episode_number}{playerEpisode.title ? ` — ${playerEpisode.title}` : ''}</h2>{playerEpisode.video_url ? <video className="video-player" controls autoPlay src={playerEpisode.video_url} onTimeUpdate={handleVideoTime} onEnded={(event) => saveProgress(event.currentTarget.duration || event.currentTarget.currentTime)} /> : <div className="video-placeholder">{tx('licensedVideo')}</div>}<p className="muted">{tx('rightsPlayer')}</p></section></div>}
 
-    {adminOpen && profile?.role === 'admin' && <AdminPanel anime={anime} onClose={() => setAdminOpen(false)} onRefresh={loadData} notify={notify} />}
+    {adminOpen && profile?.role === 'admin' && <AdminPanel anime={anime} onClose={() => setAdminOpen(false)} onRefresh={loadData} notify={notify} lang={lang} />}
     {notice && <div className="toast" role="status">{notice}</div>}
   </div>;
 }
 
-function AnimeCard({ item, ratings, saved, onOpen, onSave }) {
+function AnimeCard({ item, ratings, saved, onOpen, onSave, lang }) {
   const scores = ratings.filter((rating) => rating.anime_id === item.id).map((rating) => rating.score);
   const average = scores.length ? (scores.reduce((sum, score) => sum + score, 0) / scores.length).toFixed(1) : null;
   const poster = posterUrl(item.poster_path);
-  return <article className="anime-card"><button className="poster-button" onClick={() => onOpen(item)} aria-label={`تفاصيل ${item.title}`}><div className="poster" style={{ backgroundImage: poster ? `url("${poster}")` : PALETTE[(item.title.length + (item.year || 0)) % PALETTE.length] }}><span className="poster-label">{item.status === 'completed' ? 'مكتمل' : item.status === 'upcoming' ? 'قادم' : 'يعرض الآن'}</span>{average && <span className="poster-rating">★ {average}</span>}<span className="poster-title">{item.title}</span></div></button><div className="card-details"><button className="card-title" onClick={() => onOpen(item)}>{item.title}</button><button className={`save-small ${saved ? 'saved' : ''}`} onClick={() => onSave(item)} aria-label={saved ? 'إزالة من قائمتي' : 'أضف لقائمتي'}>{saved ? '♥' : '♡'}</button><small>{item.genres?.slice(0, 2).join(' · ') || 'أنمي'} · {item.year || '—'}</small></div></article>;
+  const title = animeTitle(item, lang);
+  const status = item.status === 'completed' ? t(lang, 'ended') : item.status === 'upcoming' ? t(lang, 'upcoming') : t(lang, 'ongoing');
+  return <article className="anime-card"><button className="poster-button" onClick={() => onOpen(item)} aria-label={`${lang === 'ar' ? 'تفاصيل' : 'Details'} ${title}`}><div className="poster" style={{ backgroundImage: poster ? `url("${poster}")` : PALETTE[(title.length + (item.year || 0)) % PALETTE.length] }}><span className="poster-label">{status}</span>{average && <span className="poster-rating">★ {average}</span>}<span className="poster-title">{title}</span></div></button><div className="card-details"><button className="card-title" onClick={() => onOpen(item)}>{title}</button><button className={`save-small ${saved ? 'saved' : ''}`} onClick={() => onSave(item)} aria-label={saved ? (lang === 'ar' ? 'إزالة من قائمتي' : 'Remove from my list') : (lang === 'ar' ? 'أضف لقائمتي' : 'Add to my list')}>{saved ? '♥' : '♡'}</button><small>{item.genres?.slice(0, 2).map((itemGenre) => genreLabel(itemGenre, lang)).join(' · ') || (lang === 'ar' ? 'أنمي' : 'Anime')} · {item.year || '—'}</small></div></article>;
 }
 
-function AdminPanel({ anime, onClose, onRefresh, notify }) {
-  const [draft, setDraft] = useState({ title: '', original_title: '', description: '', year: '', genres: '', episode_count: '', status: 'ongoing', is_published: true, featured: false });
+function AdminPanel({ anime, onClose, onRefresh, notify, lang }) {
+  const tx = (key) => t(lang, key);
+  const [draft, setDraft] = useState({ title: '', title_en: '', original_title: '', description: '', description_en: '', year: '', genres: '', episode_count: '', status: 'ongoing', is_published: true, featured: false });
   const [editing, setEditing] = useState(null);
   const [poster, setPoster] = useState(null);
   const [busy, setBusy] = useState(false);
   const [adminError, setAdminError] = useState('');
-  const [episodeDraft, setEpisodeDraft] = useState({ anime_id: '', episode_number: 1, title: '', video_url: '', is_published: false });
+  const [tmdbMessage, setTmdbMessage] = useState('');
+  const [adminQuery, setAdminQuery] = useState('');
+  const [episodeDraft, setEpisodeDraft] = useState({ anime_id: '', season_number: 1, episode_number: 1, title: '', video_url: '', is_published: false });
+  const matchingAnime = anime.filter((item) => `${animeTitle(item, lang)} ${item.title || ''} ${item.title_en || ''} ${item.original_title || ''}`.toLowerCase().includes(adminQuery.toLowerCase()));
+  const adminTitleRows = matchingAnime.slice(0, 100);
+  const adminEpisodeOptions = matchingAnime.slice(0, 500);
 
-  function edit(item) { setEditing(item.id); setPoster(null); setDraft({ title: item.title, original_title: item.original_title || '', description: item.description || '', year: item.year || '', genres: (item.genres || []).join(', '), episode_count: item.episode_count || '', status: item.status || 'ongoing', is_published: item.is_published, featured: item.featured }); }
-  function reset() { setEditing(null); setPoster(null); setDraft({ title: '', original_title: '', description: '', year: '', genres: '', episode_count: '', status: 'ongoing', is_published: true, featured: false }); }
+  function edit(item) { setEditing(item.id); setPoster(null); setDraft({ title: item.title_ar || item.title || '', title_en: item.title_en || '', original_title: item.original_title || '', description: item.description_ar || item.description || '', description_en: item.description_en || '', year: item.year || '', genres: (item.genres || []).join(', '), episode_count: item.episode_count || '', status: item.status || 'ongoing', is_published: item.is_published, featured: item.featured }); }
+  function reset() { setEditing(null); setPoster(null); setDraft({ title: '', title_en: '', original_title: '', description: '', description_en: '', year: '', genres: '', episode_count: '', status: 'ongoing', is_published: true, featured: false }); }
 
   async function saveAnime(event) {
     event.preventDefault(); setBusy(true); setAdminError('');
-    const payload = { slug: slugify(draft.title), title: draft.title.trim(), original_title: draft.original_title.trim() || null, description: draft.description.trim(), year: draft.year ? Number(draft.year) : null, genres: draft.genres.split(/[,،|;]/).map((item) => item.trim()).filter(Boolean), episode_count: Number(draft.episode_count) || 0, status: draft.status, is_published: draft.is_published, featured: draft.featured };
+    const arabicTitle = draft.title.trim(); const englishTitle = draft.title_en.trim();
+    const payload = { slug: editing ? anime.find((item) => item.id === editing)?.slug || slugify(arabicTitle || englishTitle) : slugify(arabicTitle || englishTitle), title: arabicTitle || englishTitle, title_ar: arabicTitle || null, title_en: englishTitle || null, original_title: draft.original_title.trim() || null, description: draft.description.trim() || draft.description_en.trim(), description_ar: draft.description.trim() || null, description_en: draft.description_en.trim() || null, year: draft.year ? Number(draft.year) : null, genres: draft.genres.split(/[,،|;]/).map((item) => item.trim()).filter(Boolean), episode_count: Number(draft.episode_count) || 0, status: draft.status, is_published: draft.is_published, featured: draft.featured };
     const write = editing
       ? supabase.from('anime').update(payload).eq('id', editing)
       : supabase.from('anime').insert(payload);
@@ -290,19 +342,19 @@ function AdminPanel({ anime, onClose, onRefresh, notify }) {
       const { error: posterError } = await supabase.from('anime').update({ poster_path: path }).eq('id', data.id);
       if (posterError) { setAdminError(posterError.message); setBusy(false); return; }
     }
-    await onRefresh(); setBusy(false); reset(); notify(editing ? 'تم تحديث العنوان.' : 'تمت إضافة العنوان.');
+    await onRefresh(); setBusy(false); reset(); notify(editing ? (lang === 'ar' ? 'تم تحديث العنوان.' : 'Title updated.') : (lang === 'ar' ? 'تمت إضافة العنوان.' : 'Title added.'));
   }
 
   async function deleteAnime(item) {
-    if (!window.confirm(`حذف «${item.title}» وكل حلقاته؟`)) return;
+    if (!window.confirm(lang === 'ar' ? `حذف «${animeTitle(item, lang)}» وكل حلقاته؟` : `Delete “${animeTitle(item, lang)}” and all its episodes?`)) return;
     const { error: deleteError } = await supabase.from('anime').delete().eq('id', item.id);
-    if (deleteError) setAdminError(deleteError.message); else { notify('تم حذف العنوان.'); await onRefresh(); }
+    if (deleteError) setAdminError(deleteError.message); else { notify(lang === 'ar' ? 'تم حذف العنوان.' : 'Title deleted.'); await onRefresh(); }
   }
 
   async function saveEpisode(event) {
     event.preventDefault(); setBusy(true); setAdminError('');
-    const { error: episodeError } = await supabase.from('episodes').upsert({ ...episodeDraft, episode_number: Number(episodeDraft.episode_number), title: episodeDraft.title.trim(), video_url: episodeDraft.video_url.trim() || null }, { onConflict: 'anime_id,episode_number' });
-    if (episodeError) setAdminError(episodeError.message); else { notify('تم حفظ بيانات الحلقة.'); setEpisodeDraft((current) => ({ ...current, title: '', video_url: '', episode_number: Number(current.episode_number) + 1 })); }
+    const { error: episodeError } = await supabase.from('episodes').upsert({ ...episodeDraft, season_number: Number(episodeDraft.season_number), episode_number: Number(episodeDraft.episode_number), title: episodeDraft.title.trim(), video_url: episodeDraft.video_url.trim() || null }, { onConflict: 'anime_id,season_number,episode_number' });
+    if (episodeError) setAdminError(episodeError.message); else { notify(lang === 'ar' ? 'تم حفظ بيانات الحلقة.' : 'Episode saved.'); setEpisodeDraft((current) => ({ ...current, title: '', video_url: '', episode_number: Number(current.episode_number) + 1 })); }
     setBusy(false);
   }
 
@@ -314,17 +366,17 @@ function AdminPanel({ anime, onClose, onRefresh, notify }) {
       let rows;
       if (file.name.toLowerCase().endsWith('.json')) { const value = JSON.parse(content); rows = Array.isArray(value) ? value : (value.anime || value.titles || []); }
       else rows = parseCsv(content);
-      if (!Array.isArray(rows) || !rows.length) throw new Error('الملف لا يحتوي عناوين.');
+       if (!Array.isArray(rows) || !rows.length) throw new Error(lang === 'ar' ? 'الملف لا يحتوي عناوين.' : 'The file has no titles.');
       const unique = new Map();
       rows.forEach((row, index) => { const item = toAnimeRow(row, index); if (item) unique.set(item.slug, item); });
       const records = [...unique.values()];
-      if (!records.length) throw new Error('لم نجد عمود title أو اسم في الملف.');
+       if (!records.length) throw new Error(lang === 'ar' ? 'لم نجد عمود title أو اسم في الملف.' : 'Could not find a title or name column.');
       for (let start = 0; start < records.length; start += 100) {
         const { error: importError } = await supabase.from('anime').upsert(records.slice(start, start + 100), { onConflict: 'slug' });
         if (importError) throw importError;
       }
-      await onRefresh(); notify(`تم استيراد ${records.length} عنوانًا.`);
-    } catch (cause) { setAdminError(`تعذر الاستيراد: ${cause.message}`); }
+       await onRefresh(); notify(lang === 'ar' ? `تم استيراد ${records.length} عنوانًا.` : `Imported ${records.length} titles.`);
+     } catch (cause) { setAdminError(`${lang === 'ar' ? 'تعذر الاستيراد' : 'Import failed'}: ${cause.message}`); }
     finally { setBusy(false); event.target.value = ''; }
   }
 
@@ -333,17 +385,38 @@ function AdminPanel({ anime, onClose, onRefresh, notify }) {
     const url = URL.createObjectURL(new Blob([data], { type: 'text/csv;charset=utf-8' })); const link = document.createElement('a'); link.href = url; link.download = 'senpai-catalog.csv'; link.click(); URL.revokeObjectURL(url);
   }
 
-  return <div className="overlay admin-overlay"><section className="dialog admin-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-heading"><button className="close-button" onClick={onClose} aria-label="إغلاق">×</button><span className="eyebrow">صلاحيات المدير</span><h2 id="admin-heading">إدارة مكتبة الأنمي</h2><p className="muted">أضف عناوينك، حدّد النشر، واربط الحلقات بمصادر بث تملك حق استخدامها.</p>
-    <form className="admin-form" onSubmit={saveAnime}><div className="form-grid"><label>اسم العرض<input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} required maxLength="180" /></label><label>الاسم الأصلي<input value={draft.original_title} onChange={(e) => setDraft({ ...draft, original_title: e.target.value })} /></label><label>التصنيفات<input value={draft.genres} onChange={(e) => setDraft({ ...draft, genres: e.target.value })} placeholder="أكشن، مغامرة" /></label><label>سنة الإصدار<input type="number" min="1900" max="2200" value={draft.year} onChange={(e) => setDraft({ ...draft, year: e.target.value })} /></label><label>عدد الحلقات<input type="number" min="0" value={draft.episode_count} onChange={(e) => setDraft({ ...draft, episode_count: e.target.value })} /></label><label>الحالة<select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}><option value="ongoing">يعرض الآن</option><option value="completed">مكتمل</option><option value="upcoming">قادم</option></select></label><label className="wide">نبذة<textarea value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} rows="3" /></label><label className="wide">غلاف<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={(e) => setPoster(e.target.files?.[0] || null)} /></label><label className="check"><input type="checkbox" checked={draft.is_published} onChange={(e) => setDraft({ ...draft, is_published: e.target.checked })} /> نشر العنوان</label><label className="check"><input type="checkbox" checked={draft.featured} onChange={(e) => setDraft({ ...draft, featured: e.target.checked })} /> إظهاره في الواجهة</label></div><div className="button-row"><button className="primary-button" disabled={busy}>{busy ? 'جارٍ الحفظ…' : editing ? 'حفظ التعديلات' : 'إضافة الأنمي'}</button>{editing && <button type="button" className="secondary-button" onClick={reset}>إلغاء التعديل</button>}</div></form>
-    <div className="import-box"><div><strong>استيراد مكتبة دفعة واحدة</strong><span>CSV أو JSON، ويدعم الأعمدة العربية والإنجليزية.</span></div><input type="file" accept=".csv,.json,text/csv,application/json" onChange={importFile} disabled={busy} /><button className="text-button" onClick={downloadTemplate} type="button">تنزيل نموذج CSV</button></div>
-    <details className="episode-admin"><summary>إضافة / تحديث حلقة</summary><form className="admin-form" onSubmit={saveEpisode}><div className="form-grid"><label className="wide">الأنمي<select value={episodeDraft.anime_id} onChange={(e) => setEpisodeDraft({ ...episodeDraft, anime_id: e.target.value })} required><option value="">اختر العنوان</option>{anime.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label><label>رقم الحلقة<input type="number" min="1" value={episodeDraft.episode_number} onChange={(e) => setEpisodeDraft({ ...episodeDraft, episode_number: e.target.value })} required /></label><label>اسم الحلقة<input value={episodeDraft.title} onChange={(e) => setEpisodeDraft({ ...episodeDraft, title: e.target.value })} /></label><label className="wide">رابط فيديو MP4 مرخّص<input type="url" value={episodeDraft.video_url} onChange={(e) => setEpisodeDraft({ ...episodeDraft, video_url: e.target.value })} placeholder="https://..." /></label><label className="check"><input type="checkbox" checked={episodeDraft.is_published} onChange={(e) => setEpisodeDraft({ ...episodeDraft, is_published: e.target.checked })} /> نشر الحلقة</label></div><button className="secondary-button" disabled={busy}>حفظ الحلقة</button></form></details>
+  async function syncTmdbCatalog() {
+    setBusy(true); setAdminError(''); setTmdbMessage('');
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      let imported = 0; let finalBody = null;
+      for (let batch = 0; batch < 5; batch += 1) {
+        const response = await fetch('/api/tmdb-sync', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` }, body: JSON.stringify({ action: 'catalog' }) });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
+        imported += Number(body.imported || 0); finalBody = body;
+        setTmdbMessage(`${lang === 'ar' ? 'تم استيراد' : 'Imported'} ${imported} · ${body.done ? tx('tmdbCatalogDone') : `${lang === 'ar' ? 'الصفحة التالية' : 'Next page'} ${body.nextPage} / ${body.totalPages}`}`);
+        if (body.done) break;
+      }
+      const message = finalBody?.done ? `${tx('tmdbCatalogDone')} (${finalBody.totalImported || imported})` : `${lang === 'ar' ? 'تمت إضافة' : 'Added'} ${imported} ${lang === 'ar' ? 'عنوانًا. اضغط مجددًا للمتابعة.' : 'titles. Click again to continue.'}`;
+      setTmdbMessage(message); notify(message); await onRefresh();
+    } catch (cause) { setAdminError(`${lang === 'ar' ? 'فشل استيراد TMDB' : 'TMDB import failed'}: ${cause.message}`); }
+    finally { setBusy(false); }
+  }
+
+  return <div className="overlay admin-overlay"><section className="dialog admin-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-heading"><button className="close-button" onClick={onClose} aria-label={tx('close')}>×</button><span className="eyebrow">{tx('adminPermissions')}</span><h2 id="admin-heading">{tx('adminTitle')}</h2><p className="muted">{tx('adminDescription')}</p>
+    <form className="admin-form" onSubmit={saveAnime}><div className="form-grid"><label>{lang === 'ar' ? 'اسم العرض بالعربية' : 'Arabic title'}<input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} required={!draft.title_en} maxLength="180" /></label><label>{lang === 'ar' ? 'اسم العرض بالإنجليزية' : 'English title'}<input value={draft.title_en} onChange={(e) => setDraft({ ...draft, title_en: e.target.value })} required={!draft.title} maxLength="180" /></label><label>{tx('originalTitle')}<input value={draft.original_title} onChange={(e) => setDraft({ ...draft, original_title: e.target.value })} /></label><label>{tx('categories')}<input value={draft.genres} onChange={(e) => setDraft({ ...draft, genres: e.target.value })} placeholder={lang === 'ar' ? 'أكشن، مغامرة' : 'Action, Adventure'} /></label><label>{tx('releaseYear')}<input type="number" min="1900" max="2200" value={draft.year} onChange={(e) => setDraft({ ...draft, year: e.target.value })} /></label><label>{tx('episodeCount')}<input type="number" min="0" value={draft.episode_count} onChange={(e) => setDraft({ ...draft, episode_count: e.target.value })} /></label><label>{tx('status')}<select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}><option value="ongoing">{tx('ongoing')}</option><option value="completed">{tx('ended')}</option><option value="upcoming">{tx('upcoming')}</option></select></label><label className="wide">{lang === 'ar' ? 'النبذة بالعربية' : 'Arabic description'}<textarea value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} rows="3" /></label><label className="wide">{lang === 'ar' ? 'النبذة بالإنجليزية' : 'English description'}<textarea value={draft.description_en} onChange={(e) => setDraft({ ...draft, description_en: e.target.value })} rows="3" /></label><label className="wide">{tx('poster')}<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={(e) => setPoster(e.target.files?.[0] || null)} /></label><label className="check"><input type="checkbox" checked={draft.is_published} onChange={(e) => setDraft({ ...draft, is_published: e.target.checked })} /> {tx('publishTitle')}</label><label className="check"><input type="checkbox" checked={draft.featured} onChange={(e) => setDraft({ ...draft, featured: e.target.checked })} /> {tx('featureTitle')}</label></div><div className="button-row"><button className="primary-button" disabled={busy}>{busy ? (lang === 'ar' ? 'جارٍ الحفظ…' : 'Saving…') : editing ? tx('saveChanges') : tx('addAnime')}</button>{editing && <button type="button" className="secondary-button" onClick={reset}>{tx('cancel')}</button>}</div></form>
+    <div className="import-box"><div><strong>{tx('importTitle')}</strong><span>{tx('importHint')}</span></div><input type="file" accept=".csv,.json,text/csv,application/json" onChange={importFile} disabled={busy} /><button className="text-button" onClick={downloadTemplate} type="button">{tx('csvTemplate')}</button></div>
+    <div className="tmdb-import-box"><div><strong>{tx('tmdbImport')}</strong><span>{tx('tmdbImportHint')}</span></div><button className="secondary-button" type="button" onClick={syncTmdbCatalog} disabled={busy}>{busy ? tx('tmdbImportBusy') : tx('tmdbImport')}</button>{tmdbMessage && <small>{tmdbMessage}</small>}</div>
+    <details className="episode-admin"><summary>{tx('episodeAdmin')}</summary><form className="admin-form" onSubmit={saveEpisode}><div className="form-grid"><label className="wide">{tx('animeLibrary')}<input value={adminQuery} onChange={(e) => setAdminQuery(e.target.value)} placeholder={lang === 'ar' ? 'ابحث عن العنوان...' : 'Search titles...'} /><select value={episodeDraft.anime_id} onChange={(e) => setEpisodeDraft({ ...episodeDraft, anime_id: e.target.value })} required><option value="">{tx('selectAnime')}</option>{adminEpisodeOptions.map((item) => <option key={item.id} value={item.id}>{animeTitle(item, lang)}</option>)}</select></label><label>{tx('seasonNumber')}<input type="number" min="0" value={episodeDraft.season_number} onChange={(e) => setEpisodeDraft({ ...episodeDraft, season_number: e.target.value })} required /></label><label>{tx('episodeNumber')}<input type="number" min="1" value={episodeDraft.episode_number} onChange={(e) => setEpisodeDraft({ ...episodeDraft, episode_number: e.target.value })} required /></label><label className="wide">{tx('episodeTitle')}<input value={episodeDraft.title} onChange={(e) => setEpisodeDraft({ ...episodeDraft, title: e.target.value })} /></label><label className="wide">{tx('videoUrl')}<input type="url" value={episodeDraft.video_url} onChange={(e) => setEpisodeDraft({ ...episodeDraft, video_url: e.target.value })} placeholder="https://..." /></label><label className="check"><input type="checkbox" checked={episodeDraft.is_published} onChange={(e) => setEpisodeDraft({ ...episodeDraft, is_published: e.target.checked })} /> {tx('publishEpisode')}</label></div><button className="secondary-button" disabled={busy}>{tx('saveEpisode')}</button></form></details>
     {adminError && <div className="form-error">{adminError}</div>}
-    <div className="admin-title-list"><strong>العناوين ({anime.length})</strong>{anime.length ? anime.map((item) => <div className="admin-row" key={item.id}><span>{item.title}<small>{item.is_published ? 'منشور' : 'مسودة'} · {item.year || '—'}</small></span><button onClick={() => edit(item)}>تعديل</button><button className="danger-button" onClick={() => deleteAnime(item)}>حذف</button></div>) : <p className="muted">لا توجد عناوين بعد.</p>}</div>
+    <div className="admin-title-list"><strong>{tx('titleCount')} ({anime.length})</strong><input className="admin-search" value={adminQuery} onChange={(e) => setAdminQuery(e.target.value)} placeholder={lang === 'ar' ? 'ابحث في العناوين...' : 'Search titles...'} />{adminTitleRows.length ? adminTitleRows.map((item) => <div className="admin-row" key={item.id}><span>{animeTitle(item, lang)}<small>{item.is_published ? tx('published') : tx('draft')} · {item.year || '—'}</small></span><button onClick={() => edit(item)}>{tx('edit')}</button><button className="danger-button" onClick={() => deleteAnime(item)}>{tx('delete')}</button></div>) : <p className="muted">{tx('noAnime')}</p>}{matchingAnime.length > adminTitleRows.length && <small className="muted">{lang === 'ar' ? `نعرض أول 100 نتيجة من ${matchingAnime.length}.` : `Showing the first 100 of ${matchingAnime.length} matches.`}</small>}</div>
   </section></div>;
 }
 
-function SetupScreen() {
-  return <main className="setup-screen"><div className="setup-card"><a className="brand" href="#setup"><span className="brand-mark">✦</span><span>سِنباي<span className="pink">.</span></span></a><span className="eyebrow">إعداد المشروع</span><h1>اربط قاعدة البيانات لبدء الموقع</h1><p>هذه نسخة النشر: الحسابات والمكتبة تعمل عبر Supabase. أضف قيم مشروعك محليًا ثم أدخل القيم نفسها في إعدادات Vercel.</p><ol><li>أنشئ مشروع Supabase.</li><li>نفّذ ملف <code>supabase/schema.sql</code> من SQL Editor.</li><li>انسخ رابط المشروع وPublishable key إلى <code>.env.local</code>.</li><li>أنشئ حسابك ثم عيّنه مديرًا باستخدام استعلام SQL الموجود في آخر الملف.</li></ol><pre>VITE_SUPABASE_URL=https://…supabase.co<br />VITE_SUPABASE_PUBLISHABLE_KEY=…</pre><p className="setup-small">لا تضع service_role أو أي مفتاح سري في واجهة المتصفح.</p></div></main>;
+function SetupScreen({ lang, onLanguageChange }) {
+  const tx = (key) => t(lang, key);
+  return <main className="setup-screen"><div className="setup-card"><div className="setup-language"><select className="language-select" aria-label={lang === 'ar' ? 'لغة الموقع' : 'Site language'} value={lang} onChange={(event) => onLanguageChange(event.target.value)}><option value="ar">العربية</option><option value="en">English</option></select></div><a className="brand" href="#setup"><span className="brand-mark">✦</span><span>{lang === 'ar' ? 'سِنباي' : 'Senpai'}<span className="pink">.</span></span></a><span className="eyebrow">{tx('setupTag')}</span><h1>{tx('setupTitle')}</h1><p>{tx('setupBody')}</p><ol><li>{tx('setupStep1')}</li><li>{tx('setupStep2')}</li><li>{tx('setupStep3')}</li><li>{tx('setupStep4')}</li></ol><pre>VITE_SUPABASE_URL=https://…supabase.co<br />VITE_SUPABASE_PUBLISHABLE_KEY=…</pre><p className="setup-small">{tx('secretHint')}</p></div></main>;
 }
 
 createRoot(document.getElementById('root')).render(<App />);
