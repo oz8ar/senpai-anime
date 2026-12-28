@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { SpeedInsights } from '@vercel/speed-insights/react';
 import { isSupabaseConfigured, supabase } from './supabase.js';
 import { animeDescription, animeTitle, genreLabel, t } from './i18n.js';
 import AccountPage from './AccountPage.jsx';
@@ -792,6 +793,7 @@ function App() {
 
     {adminOpen && profile?.role === 'admin' && <AdminPanel anime={anime} onClose={() => setAdminOpen(false)} onRefresh={loadData} notify={notify} lang={lang} />}
     {notice && <div className="toast" role="status">{notice}</div>}
+    <SpeedInsights />
   </div>;
 }
 
