@@ -4,18 +4,18 @@ import { t } from './i18n.js';
 const COPY = {
   ar: {
     about: {
-      eyebrow: 'عن سِنباي', title: 'مكانك لاكتشاف الأنمي', intro: 'سِنباي مكتبة مجتمعية لاكتشاف العناوين وتنظيم قائمة المشاهدة ومتابعة مواعيد الحلقات.',
+      eyebrow: 'عن سِنباي', title: 'مكانك لاكتشاف الأنمي', intro: 'سِنباي دليل مجتمعي لاكتشاف الأنمي وقراءة تقييمات ومراجعات الأعضاء.',
       sections: [
         ['معلومات العناوين', 'تُستخدم TMDB لعرض البيانات الوصفية والصور ومواعيد الحلقات. TMDB لا يوفر روابط بث أو ملفات فيديو.'],
-        ['المشاهدة', 'تُعرض الحلقات فقط عندما يضيف المدير مصدرًا يملك حق استخدامه. إذا لاحظت مشكلة، أرسل بلاغًا من صفحة التواصل.'],
-        ['المجتمع', 'تقدر تتابع الأصدقاء وتشارك ملفك أو قائمتك ونشاطك حسب إعدادات الخصوصية في حسابك.'],
+        ['الفيديوهات', 'الموقع يعرض معلومات عن الأنمي فقط، ولا يستضيف أو يشغّل حلقات أو فيديوهات.'],
+        ['المجتمع', 'تقدر تتابع الأصدقاء، تكتب مراجعة، وتتراسل مع الحسابات التي تتابعك وتتابعها.'],
       ],
     },
     privacy: {
-      eyebrow: 'الخصوصية', title: 'سياسة الخصوصية', intro: 'نستخدم بيانات الحساب لتشغيل ميزات الموقع وحفظ قائمتك وتقدم المشاهدة.',
+      eyebrow: 'الخصوصية', title: 'سياسة الخصوصية', intro: 'نستخدم بيانات الحساب لتشغيل الموقع وحفظ قائمتك ومراجعاتك ورسائلك.',
       sections: [
-        ['البيانات المحفوظة', 'يحفظ الموقع البريد الإلكتروني لدى خدمة تسجيل الدخول، واسم العرض والصورة وإعدادات الخصوصية وقائمة المشاهدة والتقييمات وتقدم المشاهدة في Supabase.'],
-        ['ما يراه الآخرون', 'الملف العام والقائمة والنشاط وعدد التقييمات تبقى خاصة افتراضيًا. أنت تختار ما تشاركه من إعدادات الحساب.'],
+        ['البيانات المحفوظة', 'يحفظ الموقع بريد تسجيل الدخول واسم العرض والصورة وإعدادات الخصوصية وقائمة الأنمي والتقييمات والمراجعات والرسائل في Supabase.'],
+        ['ما يراه الآخرون', 'الملف العام والقائمة والنشاط لها إعدادات مشاركة. المراجعات عامة لكن اسم وصورة الحساب الخاص ما تظهران معها. الرسائل الخاصة تظهر لطرفي المحادثة ما دام كل منهما يتابع الآخر ولم يحظر أحدهما الآخر.'],
         ['الاحتفاظ والحذف', 'تقدر إيقاف المشاركة من إعدادات الخصوصية. لطلب مساعدة بشأن بيانات الحساب، استخدم نموذج التواصل.'],
       ],
     },
@@ -23,25 +23,25 @@ const COPY = {
       eyebrow: 'الشروط', title: 'شروط الاستخدام', intro: 'باستخدام الموقع، توافق على اتباع هذه القواعد البسيطة.',
       sections: [
         ['الحساب', 'حافظ على بيانات دخولك ولا تستخدم الموقع لانتحال شخصية أو مضايقة الآخرين.'],
-        ['المحتوى والحقوق', 'لا ترفع أو تشارك أي فيديو أو صورة أو وصف ما لم يكن لديك حق استخدامها. يمكن إزالة المحتوى المخالف بعد مراجعته.'],
-        ['المجتمع', 'استخدم المتابعة والتقييمات والتقارير باحترام. قد تُقيّد الحسابات التي تسيء استخدام الموقع أو أدواته.'],
+        ['المحتوى والحقوق', 'الموقع دليل معلومات ولا يوفّر حلقات أو فيديوهات. لا تنشر مراجعات أو صورًا أو نصوصًا تنتهك حقوق الآخرين.'],
+        ['المجتمع', 'استخدم المراجعات والرسائل والمتابعة باحترام. قد تُقيّد الحسابات التي تسيء استخدام الموقع أو تضايق الآخرين.'],
       ],
     },
   },
   en: {
     about: {
-      eyebrow: 'About Senpai', title: 'Your place to discover anime', intro: 'Senpai is a community library for discovering titles, organizing a watchlist, and following episode dates.',
+      eyebrow: 'About Senpai', title: 'Your place to discover anime', intro: 'Senpai is a community anime guide for discovering titles, ratings, and member reviews.',
       sections: [
         ['Title information', 'TMDB provides metadata, images, and episode dates. TMDB does not provide streams or video files.'],
-        ['Watching', 'Episodes appear only when an administrator adds a source they have the right to use. Send a report from Contact if you notice a problem.'],
-        ['Community', 'Follow friends and share your profile, list, or activity through your account privacy settings.'],
+        ['Video', 'The site provides anime information only. It does not host or play episodes or videos.'],
+        ['Community', 'Follow friends, write a review, and message accounts that follow you back.'],
       ],
     },
     privacy: {
-      eyebrow: 'Privacy', title: 'Privacy policy', intro: 'We use account data to run the site and save your list and watch progress.',
+      eyebrow: 'Privacy', title: 'Privacy policy', intro: 'We use account data to run the site and save your list, reviews, and messages.',
       sections: [
-        ['Stored data', 'Sign-in email is handled by the authentication service. Display name, photo, privacy choices, watchlist, ratings, and watch progress are stored in Supabase.'],
-        ['What others can see', 'Your public profile, list, activity, and rating count are private by default. You choose what to share in Account settings.'],
+        ['Stored data', 'Sign-in email is handled by the authentication service. Display name, photo, privacy choices, anime list, ratings, reviews, and messages are stored in Supabase.'],
+        ['What others can see', 'Your profile, list, and activity have sharing settings. Anime reviews are public, but a private profile’s name and photo are hidden next to them. Private messages are visible only to both conversation members while they follow each other and neither has blocked the other.'],
         ['Retention and requests', 'You can turn sharing off in Privacy settings. Use the Contact form to request help with account data.'],
       ],
     },
@@ -49,8 +49,8 @@ const COPY = {
       eyebrow: 'Terms', title: 'Terms of use', intro: 'By using the site, you agree to follow these basic rules.',
       sections: [
         ['Accounts', 'Keep your sign-in details private and do not impersonate or harass other people.'],
-        ['Content and rights', 'Do not upload or share video, images, or descriptions unless you have the right to use them. Reported material may be reviewed and removed.'],
-        ['Community', 'Use follows, ratings, and reports respectfully. Accounts that misuse the site or its tools may be restricted.'],
+        ['Content and rights', 'This is an information guide and does not provide episodes or videos. Do not post reviews, images, or text that violate someone else’s rights.'],
+        ['Community', 'Use reviews, messages, and follows respectfully. Accounts that misuse the site or harass others may be restricted.'],
       ],
     },
   },

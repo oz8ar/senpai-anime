@@ -291,18 +291,10 @@ async function refreshCatalogCycle() {
 
 async function pruneExpiredEpisodeMetadata() {
   const cutoff = new Date(Date.now() - 150 * 24 * 60 * 60 * 1000).toISOString();
-  const { data: staleVideoRows, error: readError } = await db.from('episodes')
-    .select('id').not('tmdb_id', 'is', null).not('video_url', 'is', null).lt('tmdb_synced_at', cutoff).limit(500);
-  if (readError) throw fail(500, `Could not check old episode metadata: ${readError.message}`);
-  const ids = (staleVideoRows || []).map((row) => row.id);
-  for (let start = 0; start < ids.length; start += 200) {
-    const { error } = await db.from('episodes').update({ tmdb_id: null, title: '', title_ar: null, title_en: null, air_date: null, tmdb_synced_at: null }).in('id', ids.slice(start, start + 200));
-    if (error) throw fail(500, `Could not expire old episode metadata: ${error.message}`);
-  }
   const { error: deleteError } = await db.from('episodes').delete()
-    .not('tmdb_id', 'is', null).is('video_url', null).lt('tmdb_synced_at', cutoff);
+    .not('tmdb_id', 'is', null).lt('tmdb_synced_at', cutoff);
   if (deleteError) throw fail(500, `Could not delete old episode metadata: ${deleteError.message}`);
-  return { cleared: ids.length };
+  return { cleared: true };
 }
 
 export default async function handler(req, res) {

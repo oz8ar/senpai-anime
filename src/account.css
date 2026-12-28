@@ -326,3 +326,5 @@ html[dir="ltr"] .hero {
   .account-banner-actions { flex-wrap: wrap; }
   .account-banner-actions button { flex: 1 1 auto; }
 }
+
+.account-stat-grid-catalog { grid-template-columns: repeat(2, minmax(0, 1fr)); }

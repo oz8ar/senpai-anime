@@ -5,6 +5,8 @@ import { animeDescription, animeTitle, genreLabel, t } from './i18n.js';
 import AccountPage from './AccountPage.jsx';
 import { CommunityPage, PublicProfilePage, NotificationsPanel, communityRankKey } from './SocialPages.jsx';
 import { CalendarPage, InfoPage } from './InfoPages.jsx';
+import MessagesPage from './MessagesPage.jsx';
+import ReviewsSection from './ReviewsSection.jsx';
 import './style.css';
 import './account.css';
 import './social.css';
@@ -32,7 +34,7 @@ function routeFromHash() {
     try { return { page: 'anime', profileId: null, animeSlug: decodeURIComponent(animeMatch[1]) }; }
     catch { return { page: 'home', profileId: null, animeSlug: null }; }
   }
-  if (['home', 'list', 'account', 'settings', 'community', 'calendar', 'about', 'privacy', 'terms', 'contact'].includes(hash)) return { page: hash, profileId: null, animeSlug: null };
+  if (['home', 'list', 'account', 'settings', 'community', 'messages', 'calendar', 'about', 'privacy', 'terms', 'contact'].includes(hash)) return { page: hash, profileId: null, animeSlug: null };
   const path = window.location.pathname.replace(/^\/+|\/+$/g, '');
   const pathProfileMatch = path.match(/^profile\/([0-9a-f-]+)$/i);
   if (pathProfileMatch) return { page: 'profile', profileId: pathProfileMatch[1], animeSlug: null };
@@ -41,33 +43,8 @@ function routeFromHash() {
     try { return { page: 'anime', profileId: null, animeSlug: decodeURIComponent(pathAnimeMatch[1]) }; }
     catch { return { page: 'home', profileId: null, animeSlug: null }; }
   }
-  if (['home', 'list', 'account', 'settings', 'community', 'calendar', 'about', 'privacy', 'terms', 'contact'].includes(path)) return { page: path || 'home', profileId: null, animeSlug: null };
+  if (['home', 'list', 'account', 'settings', 'community', 'messages', 'calendar', 'about', 'privacy', 'terms', 'contact'].includes(path)) return { page: path || 'home', profileId: null, animeSlug: null };
   return { page: 'home', profileId: null, animeSlug: null };
-}
-
-function youtubeEmbedUrl(value) {
-  try {
-    const url = new URL(value);
-    const host = url.hostname.toLowerCase().replace(/^www\./, '');
-    if (!['youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtube-nocookie.com', 'youtu.be'].includes(host)) return '';
-    let id = '';
-    if (host === 'youtu.be') id = url.pathname.split('/').filter(Boolean)[0] || '';
-    else if (url.pathname === '/watch') id = url.searchParams.get('v') || '';
-    else id = url.pathname.match(/^\/(?:embed|shorts|live)\/([^/?]+)/)?.[1] || '';
-    return /^[a-zA-Z0-9_-]{11}$/.test(id) ? `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0` : '';
-  } catch {
-    return '';
-  }
-}
-
-function isSupportedVideoUrl(value) {
-  if (youtubeEmbedUrl(value)) return true;
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' && /\.mp4$/i.test(url.pathname);
-  } catch {
-    return false;
-  }
 }
 
 function parseCsv(text) {
@@ -152,7 +129,6 @@ function App() {
   const [yearFilter, setYearFilter] = useState('');
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationSeenIds, setNotificationSeenIds] = useState([]);
-  const [progress, setProgress] = useState([]);
   const [ratings, setRatings] = useState([]);
   const [myRatings, setMyRatings] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -169,14 +145,12 @@ function App() {
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [selected, setSelected] = useState(null);
   const [episodes, setEpisodes] = useState([]);
-  const [playerEpisode, setPlayerEpisode] = useState(null);
   const [adminOpen, setAdminOpen] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [sort, setSort] = useState('newest');
   const [lang, setLang] = useState(() => localStorage.getItem('senpai-language') === 'en' ? 'en' : 'ar');
   const [episodesLoading, setEpisodesLoading] = useState(false);
   const [visibleCount, setVisibleCount] = useState(48);
-  const progressSavedAt = useRef(0);
   const searchInputRef = useRef(null);
   const tx = (key) => t(lang, key);
 
@@ -187,7 +161,7 @@ function App() {
   }, [lang]);
 
   useEffect(() => {
-    const pageTitleKey = page === 'settings' ? 'settings' : page === 'calendar' ? 'upcomingCalendar' : page === 'community' ? 'communityTitle' : page === 'profile' ? 'publicProfile' : page === 'list' ? 'watchlist' : page === 'account' ? 'accountTitle' : ['about', 'privacy', 'terms', 'contact'].includes(page) ? page : 'home';
+    const pageTitleKey = page === 'settings' ? 'settings' : page === 'calendar' ? 'upcomingCalendar' : page === 'community' ? 'communityTitle' : page === 'messages' ? 'messagesTitle' : page === 'profile' ? 'publicProfile' : page === 'list' ? 'watchlist' : page === 'account' ? 'accountTitle' : ['about', 'privacy', 'terms', 'contact'].includes(page) ? page : 'home';
     const currentTitle = selected ? animeTitle(selected, lang) : page === 'home' ? (lang === 'ar' ? 'سِنباي — عالمك يبدأ بحلقة' : 'Senpai — Your anime world') : `${tx(pageTitleKey)} — Senpai`;
     const pageDescription = page === 'home' ? tx('bannerBody') : page === 'calendar' ? tx('calendarDescription') : page === 'contact' ? tx('contactDescription') : page === 'privacy' ? (lang === 'ar' ? 'تعرف على البيانات المحفوظة في حسابك وكيف تتحكم بمشاركتها.' : 'Learn what account data is stored and how you control sharing.') : page === 'terms' ? (lang === 'ar' ? 'قواعد استخدام سِنباي والحفاظ على مجتمع آمن ومحترم.' : 'Senpai usage rules for a safe and respectful community.') : page === 'about' ? (lang === 'ar' ? 'اكتشف طريقة عمل مكتبة سِنباي وبيانات الأنمي.' : 'Learn how the Senpai anime library works.') : tx('communityDescription');
     const description = selected ? animeDescription(selected, lang) || tx('noSynopsis') : pageDescription;
@@ -201,7 +175,7 @@ function App() {
     writeMeta('meta[property="og:title"]', 'property', currentTitle);
     writeMeta('meta[property="og:description"]', 'property', description);
     writeMeta('meta[property="og:url"]', 'property', window.location.href);
-    writeMeta('meta[property="og:type"]', 'property', selected ? 'video.tv_show' : 'website');
+    writeMeta('meta[property="og:type"]', 'property', 'website');
     const poster = selected?.poster_path ? posterUrl(selected.poster_path) : '';
     writeMeta('meta[property="og:image"]', 'property', poster || `${window.location.origin}/favicon.svg`);
     let canonical = document.head.querySelector('link[rel="canonical"]');
@@ -253,19 +227,17 @@ function App() {
       setRatings(ratingSummary || []);
 
       if (user) {
-        const [listResult, progressResult, myRatingsResult] = await Promise.all([
+        const [listResult, myRatingsResult] = await Promise.all([
           supabase.from('watchlist').select('anime_id,status').eq('user_id', user.id),
-          supabase.from('watch_progress').select('*').eq('user_id', user.id).order('updated_at', { ascending: false }),
           supabase.from('ratings').select('user_id,anime_id,score').eq('user_id', user.id),
         ]);
-        if (listResult.error || progressResult.error || myRatingsResult.error) throw listResult.error || progressResult.error || myRatingsResult.error;
+        if (listResult.error || myRatingsResult.error) throw listResult.error || myRatingsResult.error;
         const followedIds = (listResult.data || []).map((item) => item.anime_id);
         setWatchlist(followedIds);
         setWatchlistStatuses(Object.fromEntries((listResult.data || []).map((item) => [item.anime_id, item.status || 'planned'])));
-        setProgress(progressResult.data || []);
         setMyRatings(myRatingsResult.data || []);
         if (!followedIds.length) setFollowUpdates([]);
-      } else { setWatchlist([]); setWatchlistStatuses({}); setProgress([]); setMyRatings([]); setFollowUpdates([]); }
+      } else { setWatchlist([]); setWatchlistStatuses({}); setMyRatings([]); setFollowUpdates([]); }
     } catch (cause) {
       setError(`${tx('loadError')}: ${cause.message}`);
     } finally {
@@ -454,7 +426,6 @@ function App() {
   }, [anime, genre, query, page, sort, watchlist, watchlistStatuses, statusFilter, yearFilter, lang]);
   const featured = anime.find((item) => item.featured) || anime[0];
   const savedAnime = useMemo(() => anime.filter((item) => watchlist.includes(item.id)), [anime, watchlist]);
-  const progressItems = useMemo(() => progress.map((entry) => ({ entry, item: anime.find((title) => title.id === entry.anime_id) })).filter((row) => row.item), [anime, progress]);
   const ratingCount = myRatings.length;
   const ownRankProfile = { ...mySocialProfile, followers_count: myFollowersCount, completed_count: profile?.share_watchlist ? Object.values(watchlistStatuses).filter((status) => status === 'completed').length : 0, ratings_count: profile?.share_ratings ? ratingCount : 0 };
   const unreadNotifications = useMemo(() => user ? followUpdates.filter((episode) => !notificationSeenIds.includes(episode.id)).length : 0, [followUpdates, notificationSeenIds, user]);
@@ -510,7 +481,7 @@ function App() {
   }
 
   function navigateTo(nextPage) {
-    setPage(nextPage); setProfileTargetId(null); setAnimeSlug(null); setPublicProfile(null); setSelected(null); setPlayerEpisode(null); setMobileMenu(false); setSearchOpen(false); setGenre(tx('all')); setStatusFilter('all'); setYearFilter(''); setNotificationsOpen(false);
+    setPage(nextPage); setProfileTargetId(null); setAnimeSlug(null); setPublicProfile(null); setSelected(null); setMobileMenu(false); setSearchOpen(false); setGenre(tx('all')); setStatusFilter('all'); setYearFilter(''); setNotificationsOpen(false);
     window.history.pushState(null, '', nextPage === 'home' ? '/' : `/${nextPage}`);
   }
 
@@ -718,7 +689,7 @@ function App() {
       window.history.pushState(null, '', `/anime/${encodeURIComponent(item.slug)}`);
     }
     setSelected(item); setEpisodes([]); setError(''); setEpisodesLoading(Boolean(item.tmdb_id));
-    const loadEpisodes = () => supabase.from('episodes').select('*').eq('anime_id', item.id).order('season_number').order('episode_number');
+    const loadEpisodes = () => supabase.from('episodes').select('id,anime_id,season_number,episode_number,title,title_ar,title_en,air_date,is_published').eq('anime_id', item.id).order('season_number').order('episode_number');
     let result = await loadEpisodes();
     if (!result.error && item.tmdb_id) {
       const syncedAt = item.episodes_synced_at ? new Date(item.episodes_synced_at).getTime() : 0;
@@ -736,7 +707,7 @@ function App() {
 
   useEffect(() => {
     if (page !== 'anime' || !animeSlug || !anime.length) {
-      if (page !== 'anime' && selected) { setSelected(null); setPlayerEpisode(null); }
+      if (page !== 'anime' && selected) setSelected(null);
       return;
     }
     const item = anime.find((entry) => entry.slug === animeSlug);
@@ -744,21 +715,8 @@ function App() {
   }, [page, animeSlug, anime]);
 
   function closeTitle() {
-    setSelected(null); setPlayerEpisode(null); setAnimeSlug(null);
+    setSelected(null); setAnimeSlug(null);
     navigateTo('home');
-  }
-
-  async function saveProgress(position, episode = playerEpisode) {
-    if (!user || !selected || !episode) return;
-    const payload = { user_id: user.id, anime_id: selected.id, episode_number: episode.episode_number, position_seconds: Math.floor(position), updated_at: new Date().toISOString() };
-    const { error: progressError } = await supabase.from('watch_progress').upsert(payload, { onConflict: 'user_id,anime_id' });
-    if (!progressError) setProgress((current) => [payload, ...current.filter((entry) => entry.anime_id !== selected.id)]);
-    else setError(progressError.message);
-  }
-
-  function handleVideoTime(event) {
-    const now = Date.now();
-    if (now - progressSavedAt.current > 15000) { progressSavedAt.current = now; saveProgress(event.currentTarget.currentTime); }
   }
 
   if (!isSupabaseConfigured) return <SetupScreen lang={lang} onLanguageChange={setLang} />;
@@ -770,6 +728,7 @@ function App() {
       <button className={`side-link ${page === 'home' ? 'active' : ''}`} onClick={() => navigateTo('home')}>⌂ <span>{tx('home')}</span></button>
       <button className={`side-link ${page === 'list' ? 'active' : ''}`} onClick={() => navigateTo('list')}>♡ <span>{tx('watchlist')}</span><small>{watchlist.length}</small></button>
       <button className={`side-link ${page === 'community' ? 'active' : ''}`} onClick={() => navigateTo('community')}>♧ <span>{tx('community')}</span></button>
+      <button className={`side-link ${page === 'messages' ? 'active' : ''}`} onClick={() => navigateTo('messages')}>✉ <span>{tx('messages')}</span></button>
       <button className={`side-link ${page === 'calendar' ? 'active' : ''}`} onClick={() => navigateTo('calendar')}>▦ <span>{tx('calendar')}</span></button>
       <button className={`side-link ${page === 'account' ? 'active' : ''}`} onClick={openAccount}>♙ <span>{tx('accountNav')}</span></button>
       <button className={`side-link ${page === 'settings' ? 'active' : ''}`} onClick={openSettings}>⚙ <span>{tx('settings')}</span></button>
@@ -781,7 +740,7 @@ function App() {
     <main className="main-content">
       <header className="topbar">
         <button className="menu-button" aria-label={tx('menu')} onClick={() => setMobileMenu((open) => !open)}>☰</button>
-        <nav><button className={page === 'home' ? 'active' : ''} onClick={() => navigateTo('home')}>{tx('home')}</button><button className={page === 'list' ? 'active' : ''} onClick={() => navigateTo('list')}>{tx('watchlist')}</button><button className={page === 'calendar' ? 'active' : ''} onClick={() => navigateTo('calendar')}>{tx('calendar')}</button><button className={page === 'community' ? 'active' : ''} onClick={() => navigateTo('community')}>{tx('community')}</button><button className={page === 'account' ? 'active' : ''} onClick={openAccount}>{tx('accountNav')}</button></nav>
+        <nav><button className={page === 'home' ? 'active' : ''} onClick={() => navigateTo('home')}>{tx('home')}</button><button className={page === 'list' ? 'active' : ''} onClick={() => navigateTo('list')}>{tx('watchlist')}</button><button className={page === 'calendar' ? 'active' : ''} onClick={() => navigateTo('calendar')}>{tx('calendar')}</button><button className={page === 'community' ? 'active' : ''} onClick={() => navigateTo('community')}>{tx('community')}</button><button className={page === 'messages' ? 'active' : ''} onClick={() => navigateTo('messages')}>{tx('messages')}</button><button className={page === 'account' ? 'active' : ''} onClick={openAccount}>{tx('accountNav')}</button></nav>
         <div className="top-tools"><div className={`search-field ${searchOpen ? 'search-open' : ''}`}>
             <button className="search-toggle" type="button" aria-label={tx('search')} aria-expanded={searchOpen} onClick={() => { if (window.matchMedia('(max-width: 820px)').matches) setSearchOpen((open) => !open); else searchInputRef.current?.focus(); }}><span aria-hidden="true">⌕</span></button>
             <input ref={searchInputRef} aria-label={tx('search')} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') { setSearchOpen(false); event.currentTarget.blur(); } }} placeholder={tx('search')} />
@@ -804,8 +763,9 @@ function App() {
           </div>
           {!featured && <div className="hero-art" aria-hidden="true"><span className="hero-art-ring" /><span className="hero-art-spark">✦</span><span className="hero-art-word">SENPAI</span></div>}
         </section>}
-        {(page === 'account' || page === 'settings') && <AccountPage user={user} profile={profile} focusSettings={page === 'settings'} blockedProfiles={blockedProfiles} onUnblock={unblockPerson} savedAnime={savedAnime} watchlistStatuses={watchlistStatuses} onSetAnimeStatus={setAnimeWatchStatus} progressItems={progressItems} followUpdates={followUpdates} ratingCount={ratingCount} lang={lang} rankLabel={tx(communityRankKey(ownRankProfile))} onLanguageChange={changeLanguage} onSaveProfile={saveProfileName} onSavePrivacy={savePrivacySetting} onUploadAvatar={uploadProfileAvatar} onOpenAnime={openTitle} onShowWatchlist={() => navigateTo('list')} onOpenPublicProfile={() => user && openPublicProfile(user.id)} onRequestPasswordReset={() => { setAuthMode('reset'); setAuthEmail(user?.email || ''); setError(''); setAuthOpen(true); }} onSignIn={() => { setAuthMode('signin'); setAuthEmail(''); setError(''); setAuthOpen(true); }} onSignOut={signOut} profileSaving={profileSaving} avatarUploading={avatarUploading} />}
+        {(page === 'account' || page === 'settings') && <AccountPage user={user} profile={profile} focusSettings={page === 'settings'} blockedProfiles={blockedProfiles} onUnblock={unblockPerson} savedAnime={savedAnime} watchlistStatuses={watchlistStatuses} onSetAnimeStatus={setAnimeWatchStatus} followUpdates={followUpdates} ratingCount={ratingCount} lang={lang} rankLabel={tx(communityRankKey(ownRankProfile))} onLanguageChange={changeLanguage} onSaveProfile={saveProfileName} onSavePrivacy={savePrivacySetting} onUploadAvatar={uploadProfileAvatar} onOpenAnime={openTitle} onShowWatchlist={() => navigateTo('list')} onOpenPublicProfile={() => user && openPublicProfile(user.id)} onRequestPasswordReset={() => { setAuthMode('reset'); setAuthEmail(user?.email || ''); setError(''); setAuthOpen(true); }} onSignIn={() => { setAuthMode('signin'); setAuthEmail(''); setError(''); setAuthOpen(true); }} onSignOut={signOut} profileSaving={profileSaving} avatarUploading={avatarUploading} />}
         {page === 'community' && <CommunityPage profiles={people} followingIds={followingPeople} activity={communityActivity} busyId={socialBusyId} loading={peopleLoading} query={peopleQuery} lang={lang} user={user} anime={anime} onQueryChange={setPeopleQuery} onFollow={togglePersonFollow} onReport={(person) => beginReport({ category: 'user_report', targetUserId: person.id, targetName: person.display_name })} onBlock={blockPerson} onOpenProfile={openPublicProfile} onOpenAnime={openTitle} onSignIn={() => { setAuthMode('signin'); setAuthEmail(''); setError(''); setAuthOpen(true); }} />}
+        {page === 'messages' && <MessagesPage user={user} lang={lang} onSignIn={() => { setAuthMode('signin'); setAuthEmail(''); setError(''); setAuthOpen(true); }} onOpenProfile={openPublicProfile} />}
         {page === 'profile' && <PublicProfilePage profile={publicProfile} sharedWatchlist={publicSharedWatchlist} activity={publicProfileActivity} anime={anime} ownProfileId={user?.id} followed={Boolean(publicProfile && followingPeople.includes(publicProfile.id))} busy={socialBusyId === publicProfile?.id} loading={peopleLoading} lang={lang} onFollow={togglePersonFollow} onReport={(person) => beginReport({ category: 'user_report', targetUserId: person.id, targetName: person.display_name })} onBlock={blockPerson} onOpenProfile={openPublicProfile} onOpenAnime={openTitle} onBack={() => navigateTo('community')} />}
         {page === 'calendar' && <CalendarPage episodes={upcomingEpisodes} anime={anime} loading={calendarLoading} lang={lang} onOpenAnime={openTitle} />}
         {['about', 'privacy', 'terms', 'contact'].includes(page) && <InfoPage page={page} lang={lang} user={user} reportTarget={reportTarget} onSignIn={() => { setAuthMode('signin'); setAuthEmail(''); setError(''); setAuthOpen(true); }} onSubmitReport={submitReport} onOpenContact={() => { setReportTarget(null); navigateTo('contact'); }} />}
@@ -817,19 +777,18 @@ function App() {
             {page === 'list' && !user ? <div className="empty-state account-list-gate"><p>{tx('accountSignInBody')}</p><button className="primary-button" onClick={() => { setAuthMode('signin'); setAuthEmail(''); setAuthOpen(true); }}>{tx('signin')}</button></div> : loading ? <AnimeSkeletonGrid /> : visibleAnime.length ? <><div className="anime-grid">{visibleAnime.slice(0, visibleCount).map((item) => <AnimeCard key={item.id} item={item} ratings={ratings} onOpen={openTitle} onSave={toggleWatchlist} saved={watchlist.includes(item.id)} status={watchlistStatuses[item.id]} onStatusChange={(nextStatus) => setAnimeWatchStatus(item, nextStatus)} lang={lang} />)}</div>{visibleAnime.length > visibleCount && <div className="load-more-wrap"><button className="secondary-button" onClick={() => setVisibleCount((count) => count + 48)}>{tx('loadMore')}</button></div>}</> : <div className="empty-state">{query ? tx('noSearchResults') : page === 'list' ? tx('emptyList') : tx('emptyCatalog')}</div>}
           </section>
         </>}
-        {progress.length > 0 && page === 'home' && <section className="section-block"><div className="section-header"><div><span className="eyebrow">{tx('savedForYou')}</span><h2>{tx('continueWatching')}</h2></div></div><div className="progress-list">{progress.slice(0, 6).map((entry) => { const item = anime.find((title) => title.id === entry.anime_id); return item ? <button key={entry.anime_id} className="progress-card" onClick={() => openTitle(item)}><span className="progress-poster" style={{ backgroundImage: posterUrl(item.poster_path) ? `url("${posterUrl(item.poster_path)}")` : PALETTE[1] }} /><span><strong>{animeTitle(item, lang)}</strong><small>{tx('episode')} {entry.episode_number} · {lang === 'ar' ? 'عند' : 'at'} {Math.floor(entry.position_seconds / 60)} {tx('minute')}</small></span></button> : null; })}</div></section>}
         <footer className="site-footer"><span>© {new Date().getFullYear()} {lang === 'ar' ? 'سِنباي' : 'Senpai'}</span><span>{tx('rightsFooter')}</span><nav className="footer-links"><button type="button" onClick={() => navigateTo('about')}>{tx('about')}</button><button type="button" onClick={() => navigateTo('privacy')}>{tx('privacy')}</button><button type="button" onClick={() => navigateTo('terms')}>{tx('terms')}</button><button type="button" onClick={() => { setReportTarget(null); navigateTo('contact'); }}>{tx('contact')}</button></nav><details className="tmdb-about"><summary>{lang === 'ar' ? 'المصادر' : 'Credits'}</summary><a className="tmdb-credit" href="https://www.themoviedb.org/" target="_blank" rel="noreferrer"><img className="tmdb-logo" src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_square_2-d537fb228cf3ded904ef09b136fe3fec72548ebc1fea3fbbd1ad9e36364db38b.svg" alt="TMDB" />{tx('tmdbAttribution')}</a></details></footer>
       </div>
     </main>
 
     {authOpen && <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthOpen(false); }}><section className="dialog auth-dialog" role="dialog" aria-modal="true" aria-labelledby="auth-heading"><button className="close-button" onClick={() => setAuthOpen(false)} aria-label={tx('close')}>×</button><span className="eyebrow">{tx('accountTitle')}</span><h2 id="auth-heading">{authMode === 'signup' ? tx('signup') : authMode === 'reset' ? tx('reset') : authMode === 'update' ? tx('newPasswordTitle') : tx('signin')}</h2><p>{tx('authDescription')}</p><form onSubmit={submitAuth} className="stack-form">{authMode === 'signup' && <label>{tx('name')}<input name="displayName" autoComplete="name" required minLength="2" /></label>}{authMode !== 'update' && <label>{tx('email')}<input name="email" type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} required /></label>}{authMode !== 'reset' && <label>{authMode === 'update' ? tx('passwordNew') : tx('password')}<input name="password" type="password" autoComplete={authMode === 'signup' || authMode === 'update' ? 'new-password' : 'current-password'} required={authMode !== 'reset'} minLength="8" /></label>}<button className="primary-button" type="submit">{authMode === 'signup' ? tx('submitSignup') : authMode === 'reset' ? tx('submitReset') : authMode === 'update' ? tx('submitPassword') : tx('submitSignin')}</button></form>{authMode === 'signin' && <div className="switch-auth"><button onClick={() => setAuthMode('reset')}>{tx('forgotPassword')}</button></div>}{authMode !== 'reset' && authMode !== 'update' && <div className="switch-auth">{authMode === 'signup' ? tx('haveAccount') : tx('newUser')} <button onClick={() => setAuthMode(authMode === 'signup' ? 'signin' : 'signup')}>{authMode === 'signup' ? tx('signin') : tx('createAccount')}</button></div>}{error && <p className="form-error">{error}</p>}</section></div>}
 
-        {selected && !playerEpisode && <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeTitle(); }}><section className="dialog detail-dialog" role="dialog" aria-modal="true" aria-labelledby="detail-heading"><button className="close-button" onClick={closeTitle} aria-label={tx('close')}>×</button><div className="detail-layout"><div className="detail-poster" style={{ backgroundImage: posterUrl(selected.poster_path) ? `url("${posterUrl(selected.poster_path)}")` : PALETTE[0] }} /><div><span className="eyebrow">{(selected.genres || []).map((item) => genreLabel(item, lang)).join(' · ')}</span><h2 id="detail-heading">{animeTitle(selected, lang)}</h2>{selected.original_title && <div className="muted">{selected.original_title}</div>}<p>{animeDescription(selected, lang) || tx('noSynopsis')}</p><div className="detail-meta">{selected.year || '—'} · {selected.episode_count || 0} {tx('episode')} · {selected.status === 'completed' ? tx('ended') : selected.status === 'upcoming' ? tx('upcoming') : tx('ongoing')}</div><div className="detail-actions"><button className="secondary-button" onClick={() => toggleWatchlist(selected)}>{watchlist.includes(selected.id) ? tx('inWatchlist') : tx('addWatchlist')}</button><div className="stars" aria-label={lang === 'ar' ? 'تقييم من خمس نجوم' : 'Five star rating'}>{[1,2,3,4,5].map((score) => <button key={score} className={myRatings.find((rating) => rating.anime_id === selected.id)?.score >= score ? 'star on' : 'star'} onClick={() => rateAnime(selected, score)} aria-label={`${score} / 5`}>★</button>)}</div></div></div></div>
+        {selected && <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeTitle(); }}><section className="dialog detail-dialog" role="dialog" aria-modal="true" aria-labelledby="detail-heading"><button className="close-button" onClick={closeTitle} aria-label={tx('close')}>×</button><div className="detail-layout"><div className="detail-poster" style={{ backgroundImage: posterUrl(selected.poster_path) ? `url("${posterUrl(selected.poster_path)}")` : PALETTE[0] }} /><div><span className="eyebrow">{(selected.genres || []).map((item) => genreLabel(item, lang)).join(' · ')}</span><h2 id="detail-heading">{animeTitle(selected, lang)}</h2>{selected.original_title && <div className="muted">{selected.original_title}</div>}<p>{animeDescription(selected, lang) || tx('noSynopsis')}</p><div className="detail-meta">{selected.year || '—'} · {selected.episode_count || 0} {tx('episode')} · {selected.status === 'completed' ? tx('ended') : selected.status === 'upcoming' ? tx('upcoming') : tx('ongoing')}</div><div className="detail-actions"><button className="secondary-button" onClick={() => toggleWatchlist(selected)}>{watchlist.includes(selected.id) ? tx('inWatchlist') : tx('addWatchlist')}</button><div className="stars" aria-label={lang === 'ar' ? 'تقييم من خمس نجوم' : 'Five star rating'}>{[1,2,3,4,5].map((score) => <button key={score} className={myRatings.find((rating) => rating.anime_id === selected.id)?.score >= score ? 'star on' : 'star'} onClick={() => rateAnime(selected, score)} aria-label={`${score} / 5`}>★</button>)}</div></div></div></div>
           <div className="detail-community-actions"><button className="secondary-button" type="button" onClick={() => shareTitle(selected)}>↗ {tx('share')}</button><button className="social-text-action" type="button" onClick={() => beginReport({ category: 'anime_report', animeId: selected.id, targetName: animeTitle(selected, lang) })}>{tx('reportAnime')}</button></div>
-          <div className="episodes-heading"><h3>{lang === 'ar' ? 'الحلقات' : 'Episodes'}</h3>{episodesLoading ? <span className="muted">{tx('syncingEpisodes')}</span> : episodes.length === 0 && <span className="muted">{tx('noEpisodes')}</span>}</div><div className="episode-grid">{episodes.map((episode) => <button key={episode.id} className="episode-button" disabled={!episode.video_url} onClick={() => { setPlayerEpisode(episode); progressSavedAt.current = 0; }}>{episode.season_number > 0 ? `${tx('season')} ${episode.season_number} · ` : ''}{tx('episodeWord')} {episode.episode_number}{(lang === 'ar' ? episode.title_ar || episode.title : episode.title_en || episode.title) ? ` — ${lang === 'ar' ? episode.title_ar || episode.title : episode.title_en || episode.title}` : ''}{episode.air_date ? ` · ${episode.air_date}` : ''}</button>)}</div>
+          <div className="detail-rating-summary">{tx('ratingAverage')}: <strong>{Number(ratings.find((rating) => rating.anime_id === selected.id)?.rating_count || 0) ? `${Number(ratings.find((rating) => rating.anime_id === selected.id)?.average_score || 0).toFixed(1)} / 5` : '—'}</strong><span>({Number(ratings.find((rating) => rating.anime_id === selected.id)?.rating_count || 0)})</span></div>
+          <div className="episodes-heading"><h3>{lang === 'ar' ? 'معلومات الحلقات' : 'Episode information'}</h3>{episodesLoading ? <span className="muted">{tx('syncingEpisodes')}</span> : !episodes.length && <span className="muted">{tx('noEpisodes')}</span>}</div>{episodes.length > 0 && <div className="episode-info-list">{episodes.map((episode) => <article className="episode-info" key={episode.id}><span>{episode.season_number > 0 ? `${tx('season')} ${episode.season_number} · ` : ''}{tx('episodeWord')} {episode.episode_number}</span><strong>{lang === 'ar' ? episode.title_ar || episode.title : episode.title_en || episode.title}</strong>{episode.air_date && <small>{episode.air_date}</small>}</article>)}</div>}
+          <ReviewsSection anime={selected} user={user} lang={lang} onSignIn={() => { setAuthMode('signin'); setAuthEmail(''); setError(''); setAuthOpen(true); }} />
         </section></div>}
-
-    {selected && playerEpisode && <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPlayerEpisode(null); }}><section className="dialog player-dialog" role="dialog" aria-modal="true" aria-labelledby="player-heading"><button className="close-button" onClick={() => setPlayerEpisode(null)} aria-label={tx('close')}>×</button><span className="eyebrow">{animeTitle(selected, lang)}</span><h2 id="player-heading">{tx('episodeWord')} {playerEpisode.episode_number}{playerEpisode.title ? ` — ${playerEpisode.title}` : ''}</h2>{playerEpisode.video_url ? (youtubeEmbedUrl(playerEpisode.video_url) ? <iframe className="video-embed" src={youtubeEmbedUrl(playerEpisode.video_url)} title={`${animeTitle(selected, lang)} · ${tx('episodeWord')} ${playerEpisode.episode_number}`} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen /> : <video className="video-player" controls autoPlay src={playerEpisode.video_url} onTimeUpdate={handleVideoTime} onEnded={(event) => saveProgress(event.currentTarget.duration || event.currentTarget.currentTime)} />) : <div className="video-placeholder">{tx('licensedVideo')}</div>}<p className="muted">{tx('rightsPlayer')}</p></section></div>}
 
     {adminOpen && profile?.role === 'admin' && <AdminPanel anime={anime} onClose={() => setAdminOpen(false)} onRefresh={loadData} notify={notify} lang={lang} />}
     {notice && <div className="toast" role="status">{notice}</div>}
@@ -861,10 +820,8 @@ function AdminPanel({ anime, onClose, onRefresh, notify, lang }) {
   const [selectedTitleIds, setSelectedTitleIds] = useState([]);
   const [reports, setReports] = useState([]);
   const [reportsError, setReportsError] = useState('');
-  const [episodeDraft, setEpisodeDraft] = useState({ anime_id: '', season_number: 1, episode_number: 1, title: '', video_url: '', is_published: false });
   const matchingAnime = anime.filter((item) => `${animeTitle(item, lang)} ${item.title || ''} ${item.title_en || ''} ${item.original_title || ''}`.toLowerCase().includes(adminQuery.toLowerCase()));
   const adminTitleRows = matchingAnime.slice(0, 100);
-  const adminEpisodeOptions = matchingAnime.slice(0, 500);
 
   useEffect(() => {
     let alive = true;
@@ -935,15 +892,6 @@ function AdminPanel({ anime, onClose, onRefresh, notify, lang }) {
     setBusy(false);
   }
 
-  async function saveEpisode(event) {
-    event.preventDefault(); setBusy(true); setAdminError('');
-    const videoUrl = episodeDraft.video_url.trim();
-    if (videoUrl && !isSupportedVideoUrl(videoUrl)) { setAdminError(tx('invalidVideoLink')); setBusy(false); return; }
-    const { error: episodeError } = await supabase.from('episodes').upsert({ ...episodeDraft, season_number: Number(episodeDraft.season_number), episode_number: Number(episodeDraft.episode_number), title: episodeDraft.title.trim(), video_url: videoUrl || null }, { onConflict: 'anime_id,season_number,episode_number' });
-    if (episodeError) setAdminError(episodeError.message); else { notify(lang === 'ar' ? 'تم حفظ بيانات الحلقة.' : 'Episode saved.'); setEpisodeDraft((current) => ({ ...current, title: '', video_url: '', episode_number: Number(current.episode_number) + 1 })); }
-    setBusy(false);
-  }
-
   async function importFile(event) {
     const file = event.target.files?.[0]; if (!file) return;
     setBusy(true); setAdminError('');
@@ -995,7 +943,6 @@ function AdminPanel({ anime, onClose, onRefresh, notify, lang }) {
     <div className="import-box"><div><strong>{tx('importTitle')}</strong><span>{tx('importHint')}</span></div><input type="file" accept=".csv,.json,text/csv,application/json" onChange={importFile} disabled={busy} /><button className="text-button" onClick={downloadTemplate} type="button">{tx('csvTemplate')}</button></div>
     <div className="tmdb-import-box"><div><strong>{tx('tmdbImport')}</strong><span>{tx('tmdbImportHint')}</span></div><button className="secondary-button" type="button" onClick={syncTmdbCatalog} disabled={busy}>{busy ? tx('tmdbImportBusy') : tx('tmdbImport')}</button>{tmdbMessage && <small>{tmdbMessage}</small>}</div>
     <details className="episode-admin report-admin"><summary>{tx('reportInbox')} ({reports.filter((item) => item.status === 'open').length})</summary>{reportsError && <p className="form-error">{reportsError}</p>}{reports.length ? <div className="admin-report-list">{reports.map((report) => <article className="admin-report-row" key={report.id}><div><strong>{report.category === 'user_report' ? `${tx('reportUser')}: ${report.target_name || '—'}` : report.category === 'anime_report' ? `${tx('reportAnime')}: ${lang === 'ar' ? report.title_ar || report.title : report.title_en || report.title || '—'}` : tx('contact')}</strong><small>{tx('reporter')}: {report.reporter_name || '—'} · {new Date(report.created_at).toLocaleDateString(lang === 'ar' ? 'ar-IQ' : 'en-US')}</small><p>{report.message}</p></div><select aria-label={tx('reportInbox')} value={report.status} onChange={(event) => updateReport(report.id, event.target.value)}><option value="open">{tx('reportStatusOpen')}</option><option value="reviewed">{tx('reportStatusReviewed')}</option><option value="closed">{tx('reportStatusClosed')}</option></select></article>)}</div> : <p className="muted">{tx('noReports')}</p>}</details>
-    <details className="episode-admin"><summary>{tx('episodeAdmin')}</summary><form className="admin-form" onSubmit={saveEpisode}><div className="form-grid"><label className="wide">{tx('animeLibrary')}<input value={adminQuery} onChange={(e) => setAdminQuery(e.target.value)} placeholder={lang === 'ar' ? 'ابحث عن العنوان...' : 'Search titles...'} /><select value={episodeDraft.anime_id} onChange={(e) => setEpisodeDraft({ ...episodeDraft, anime_id: e.target.value })} required><option value="">{tx('selectAnime')}</option>{adminEpisodeOptions.map((item) => <option key={item.id} value={item.id}>{animeTitle(item, lang)}</option>)}</select></label><label>{tx('seasonNumber')}<input type="number" min="0" value={episodeDraft.season_number} onChange={(e) => setEpisodeDraft({ ...episodeDraft, season_number: e.target.value })} required /></label><label>{tx('episodeNumber')}<input type="number" min="1" value={episodeDraft.episode_number} onChange={(e) => setEpisodeDraft({ ...episodeDraft, episode_number: e.target.value })} required /></label><label className="wide">{tx('episodeTitle')}<input value={episodeDraft.title} onChange={(e) => setEpisodeDraft({ ...episodeDraft, title: e.target.value })} /></label><label className="wide">{tx('licensedVideoUrl')}<input type="url" value={episodeDraft.video_url} onChange={(e) => setEpisodeDraft({ ...episodeDraft, video_url: e.target.value })} placeholder="https://youtu.be/... أو https://...mp4" /></label><label className="check"><input type="checkbox" checked={episodeDraft.is_published} onChange={(e) => setEpisodeDraft({ ...episodeDraft, is_published: e.target.checked })} /> {tx('publishEpisode')}</label></div><button className="secondary-button" disabled={busy}>{tx('saveEpisode')}</button></form></details>
     {adminError && <div className="form-error">{adminError}</div>}
     <div className="admin-title-list"><strong>{tx('titleCount')} ({anime.length})</strong><input className="admin-search" value={adminQuery} onChange={(e) => setAdminQuery(e.target.value)} placeholder={lang === 'ar' ? 'ابحث في العناوين...' : 'Search titles...'} />
       <div className="bulk-toolbar"><span>{tx('bulkSelect')} · {selectedTitleIds.length}</span><button type="button" onClick={toggleVisibleSelection} disabled={!adminTitleRows.length || busy}>{tx('selectAll')}</button><button type="button" onClick={() => setSelectedTitleIds([])} disabled={!selectedTitleIds.length || busy}>{tx('clearSelection')}</button><button type="button" onClick={() => bulkUpdateTitles('publish')} disabled={!selectedTitleIds.length || busy}>{tx('publishSelected')}</button><button type="button" onClick={() => bulkUpdateTitles('unpublish')} disabled={!selectedTitleIds.length || busy}>{tx('unpublishSelected')}</button><button type="button" className="danger-button" onClick={() => bulkUpdateTitles('delete')} disabled={!selectedTitleIds.length || busy}>{tx('deleteSelected')}</button></div>

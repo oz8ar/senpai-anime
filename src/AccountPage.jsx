@@ -17,7 +17,6 @@ export default function AccountPage({
   savedAnime,
   watchlistStatuses,
   onSetAnimeStatus,
-  progressItems,
   followUpdates,
   ratingCount,
   lang,
@@ -103,9 +102,8 @@ export default function AccountPage({
         </div>
       </section>
 
-      <section className="account-stat-grid" aria-label={tx('accountStats')}>
+      <section className="account-stat-grid account-stat-grid-catalog" aria-label={tx('accountStats')}>
         <article className="account-stat-card"><span className="account-stat-icon">♡</span><div><strong>{savedAnime.length}</strong><span>{tx('savedTitles')}</span></div></article>
-        <article className="account-stat-card"><span className="account-stat-icon">◷</span><div><strong>{progressItems.length}</strong><span>{tx('inProgress')}</span></div></article>
         <article className="account-stat-card"><span className="account-stat-icon">★</span><div><strong>{ratingCount}</strong><span>{tx('ratings')}</span></div></article>
       </section>
 
@@ -139,11 +137,6 @@ export default function AccountPage({
         <div className="account-content-heading"><div><span className="eyebrow">{tx('savedForYou')}</span><h2>{tx('savedTitles')}</h2></div><button className="text-button" onClick={onShowWatchlist}>{tx('viewAll')}</button></div>
         {savedAnime.length ? <div className="account-title-list">{savedAnime.slice(0, 5).map((item) => <div className="account-title-row" key={item.id}><button className="account-title-open" onClick={() => onOpenAnime(item)}><span className="account-title-poster" style={{ backgroundImage: posterUrl(item.poster_path) ? `url("${posterUrl(item.poster_path)}")` : undefined }} aria-hidden="true" /><span className="account-title-copy"><strong>{animeTitle(item, lang)}</strong><small>{(item.genres || []).slice(0, 2).map((value) => genreLabel(value, lang)).join(' · ') || tx('animeLibrary')} · {item.year || '—'}</small></span><span className="account-action-arrow" aria-hidden="true">↗</span></button><select className="account-title-status" aria-label={`${tx('status')} ${animeTitle(item, lang)}`} value={watchlistStatuses[item.id] || 'planned'} onChange={(event) => onSetAnimeStatus(item, event.target.value)}><option value="planned">{tx('statusPlanned')}</option><option value="watching">{tx('statusWatching')}</option><option value="completed">{tx('statusCompleted')}</option><option value="on_hold">{tx('statusOnHold')}</option><option value="dropped">{tx('statusDropped')}</option></select></div>)}</div> : <div className="account-empty-state"><span className="account-empty-icon">♡</span><p>{tx('emptyList')}</p><button className="secondary-button" onClick={onShowWatchlist}>{tx('discover')}</button></div>}
       </section>
-
-      {progressItems.length > 0 && <section className="account-content-panel">
-        <div className="account-content-heading"><div><span className="eyebrow">{tx('savedForYou')}</span><h2>{tx('continueWatching')}</h2></div></div>
-        <div className="account-title-list">{progressItems.slice(0, 5).map(({ entry, item }) => <button className="account-title-row" key={entry.anime_id} onClick={() => onOpenAnime(item)}><span className="account-title-poster" style={{ backgroundImage: posterUrl(item.poster_path) ? `url("${posterUrl(item.poster_path)}")` : undefined }} aria-hidden="true" /><span className="account-title-copy"><strong>{animeTitle(item, lang)}</strong><small>{tx('episode')} {entry.episode_number} · {Math.floor((entry.position_seconds || 0) / 60)} {tx('minute')}</small></span><span className="account-action-arrow" aria-hidden="true">↗</span></button>)}</div>
-      </section>}
 
       {savedAnime.length > 0 && <section className="account-content-panel">
         <div className="account-content-heading"><div><span className="eyebrow">{tx('followingUpdates')}</span><h2>{tx('newEpisodes')}</h2></div><span className="account-update-count">{followUpdates.length}</span></div>
