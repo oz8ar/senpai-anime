@@ -1,6 +1,6 @@
 export const COPY = {
   ar: {
-    nav: 'التنقل', home: 'الرئيسية', library: 'المكتبة', watchlist: 'أتابعها', community: 'المجتمع', manage: 'إدارة المحتوى', genres: 'التصنيفات', accountNav: 'حسابي', settings: 'الإعدادات',
+    nav: 'التنقل', home: 'الرئيسية', library: 'المكتبة', watchlist: 'أتابعها', community: 'المجتمع', calendar: 'تقويم الحلقات', manage: 'إدارة المحتوى', genres: 'التصنيفات', accountNav: 'حسابي', settings: 'الإعدادات',
     safeTitle: 'مساحة لعشاق الأنمي', safeBody: 'اكتشف العناوين وتابع تحديثات الحلقات.', menu: 'القائمة', search: 'ابحث عن أنمي...',
     bannerEyebrow: 'مكانك لعالم الأنمي', bannerTitle: 'حكاية جديدة تبدأ هنا', bannerBody: 'اكتشف عناوينك المفضلة، تابع حلقاتها، واجمع كل ما تحب في حسابك.', bannerBrowse: 'استكشف المكتبة',
     login: 'دخول / حساب جديد', close: 'إغلاق', featured: 'اختيار الإدارة', fromLibrary: 'من المكتبة', discover: 'اكتشف عالمك',
@@ -52,9 +52,12 @@ export const COPY = {
     activityRated: 'قيّم', activityStatus: 'غيّر الحالة إلى', activityAdded: 'أضاف إلى قائمته', notifications: 'الإشعارات',
     sharedWatchlist: 'قائمة الأنمي المشتركة',
     bulkSelect: 'تحديد', selectAll: 'تحديد النتائج', clearSelection: 'مسح التحديد', publishSelected: 'نشر المحدد', unpublishSelected: 'إلغاء نشر المحدد', deleteSelected: 'حذف المحدد', bulkDone: 'تم تطبيق الإجراء على العناوين المحددة.', invalidVideoLink: 'استخدم رابط HTTPS لفيديو MP4 أو رابط YouTube صالح.',
+    about: 'عن الموقع', privacy: 'الخصوصية', terms: 'الشروط', contact: 'التواصل والبلاغات', contactTitle: 'تواصل ويانا', contactDescription: 'أرسل اقتراحًا أو بلاغًا عن مشكلة بالموقع.', contactSignIn: 'سجّل الدخول حتى تقدر ترسل رسالة أو بلاغ.', reportTitle: 'إرسال بلاغ', reportDescription: 'اشرح المشكلة أو سبب البلاغ. الهدف:', message: 'الرسالة', contactPlaceholder: 'اكتب تفاصيل واضحة تساعدنا على مراجعة الموضوع…', sending: 'جارٍ الإرسال…', sendMessage: 'إرسال', reportSent: 'وصلتنا رسالتك، شكرًا لك.', reportFailed: 'تعذر إرسال الرسالة.',
+    reportUser: 'الإبلاغ عن الحساب', reportAnime: 'الإبلاغ عن العنوان', blockUser: 'حظر الحساب', blockedUsers: 'الحسابات المحظورة', noBlockedUsers: 'ما حظرت أي حساب.', unblock: 'إلغاء الحظر', userBlocked: 'تم حظر الحساب.', userUnblocked: 'تم إلغاء الحظر.', share: 'مشاركة العنوان', linkCopied: 'تم نسخ رابط العنوان.', shareFailed: 'تعذر نسخ الرابط.',
+    upcomingCalendar: 'مواعيد الحلقات القادمة', calendarDescription: 'الحلقات التي لديها موعد إصدار قادم حسب البيانات المتاحة.', noUpcomingEpisodes: 'ماكو مواعيد حلقات قادمة مسجلة حاليًا.', titleNotFound: 'ما لقينا هذا العنوان.', reportInbox: 'بلاغات المجتمع', noReports: 'ماكو بلاغات جديدة.', reporter: 'المرسل', reportStatusOpen: 'مفتوح', reportStatusReviewed: 'قيد المراجعة', reportStatusClosed: 'مغلق',
   },
   en: {
-    nav: 'Navigation', home: 'Home', library: 'Library', watchlist: 'Following', community: 'Community', manage: 'Manage content', genres: 'Genres', accountNav: 'Account', settings: 'Settings',
+    nav: 'Navigation', home: 'Home', library: 'Library', watchlist: 'Following', community: 'Community', calendar: 'Episode calendar', manage: 'Manage content', genres: 'Genres', accountNav: 'Account', settings: 'Settings',
     safeTitle: 'A welcoming space for anime fans', safeBody: 'Discover titles and follow episode updates.', menu: 'Menu', search: 'Search anime...',
     bannerEyebrow: 'Your anime home', bannerTitle: 'Your next story starts here', bannerBody: 'Discover favorites, follow their episodes, and keep your collection in one place.', bannerBrowse: 'Explore the library',
     login: 'Sign in / Create account', close: 'Close', featured: 'Featured by admin', fromLibrary: 'From the library', discover: 'Explore your world',
@@ -106,6 +109,9 @@ export const COPY = {
     activityRated: 'rated', activityStatus: 'changed status to', activityAdded: 'added to their list', notifications: 'Notifications',
     sharedWatchlist: 'Shared anime list',
     bulkSelect: 'Select', selectAll: 'Select results', clearSelection: 'Clear selection', publishSelected: 'Publish selected', unpublishSelected: 'Unpublish selected', deleteSelected: 'Delete selected', bulkDone: 'The action was applied to the selected titles.', invalidVideoLink: 'Use an HTTPS MP4 video URL or a valid YouTube URL.',
+    about: 'About', privacy: 'Privacy', terms: 'Terms', contact: 'Contact and reports', contactTitle: 'Get in touch', contactDescription: 'Send a suggestion or report a problem with the site.', contactSignIn: 'Sign in to send a message or report.', reportTitle: 'Submit a report', reportDescription: 'Explain the problem or why you are reporting this. Target:', message: 'Message', contactPlaceholder: 'Add clear details to help us review this…', sending: 'Sending…', sendMessage: 'Send', reportSent: 'Your message was received. Thank you.', reportFailed: 'Could not send the message.',
+    reportUser: 'Report account', reportAnime: 'Report title', blockUser: 'Block account', blockedUsers: 'Blocked accounts', noBlockedUsers: 'You have not blocked any accounts.', unblock: 'Unblock', userBlocked: 'Account blocked.', userUnblocked: 'Account unblocked.', share: 'Share title', linkCopied: 'Title link copied.', shareFailed: 'Could not copy the link.',
+    upcomingCalendar: 'Upcoming episode dates', calendarDescription: 'Episodes with an upcoming release date in the available metadata.', noUpcomingEpisodes: 'There are no upcoming episode dates listed right now.', titleNotFound: 'We could not find that title.', reportInbox: 'Community reports', noReports: 'There are no new reports.', reporter: 'Reporter', reportStatusOpen: 'Open', reportStatusReviewed: 'Under review', reportStatusClosed: 'Closed',
   },
 };
 

@@ -12,6 +12,8 @@ export default function AccountPage({
   user,
   profile,
   focusSettings = false,
+  blockedProfiles = [],
+  onUnblock,
   savedAnime,
   watchlistStatuses,
   onSetAnimeStatus,
@@ -59,6 +61,7 @@ export default function AccountPage({
         <span className="eyebrow">{tx('accountTitle')}</span>
         <h1>{tx('accountSignInTitle')}</h1>
         <p>{tx('accountSignInBody')}</p>
+        {focusSettings && <label className="account-language-row account-gate-language"><span><strong>{tx('siteLanguage')}</strong><small>{tx('languageDescription')}</small></span><select value={lang} onChange={(event) => onLanguageChange(event.target.value)}><option value="ar">العربية</option><option value="en">English</option></select></label>}
         <button className="primary-button" onClick={onSignIn}>{tx('signin')}</button>
       </section>
     );
@@ -119,13 +122,14 @@ export default function AccountPage({
 
         <section className="account-panel account-preferences-panel" ref={settingsPanelRef}>
           <div className="account-panel-heading"><div><span className="eyebrow">{tx('preferences')}</span><h2>{tx('securityAndLanguage')}</h2></div><span className="account-panel-mark">⚙</span></div>
-          <label className="account-language-row"><span><strong>{tx('siteLanguage')}</strong><small>{tx('languageDescription')}</small></span><select value={lang} onChange={(event) => onLanguageChange(event.target.value)}><option value="ar">العربية</option><option value="en">English</option></select></label>
+          {focusSettings && <label className="account-language-row"><span><strong>{tx('siteLanguage')}</strong><small>{tx('languageDescription')}</small></span><select value={lang} onChange={(event) => onLanguageChange(event.target.value)}><option value="ar">العربية</option><option value="en">English</option></select></label>}
           <div className="privacy-controls"><div className="privacy-heading"><strong>{tx('privacyTitle')}</strong><small>{tx('privacyDescription')}</small></div>
             <label className="privacy-toggle"><span><strong>{tx('publicProfileToggle')}</strong><small>{tx('publicProfileToggleHint')}</small></span><input type="checkbox" checked={profile?.is_profile_public ?? true} disabled={profileSaving} onChange={(event) => onSavePrivacy('is_profile_public', event.target.checked)} /></label>
             <label className="privacy-toggle"><span><strong>{tx('shareWatchlistToggle')}</strong><small>{tx('shareWatchlistHint')}</small></span><input type="checkbox" checked={Boolean(profile?.share_watchlist)} disabled={profileSaving} onChange={(event) => onSavePrivacy('share_watchlist', event.target.checked)} /></label>
             <label className="privacy-toggle"><span><strong>{tx('shareActivityToggle')}</strong><small>{tx('shareActivityHint')}</small></span><input type="checkbox" checked={Boolean(profile?.share_activity)} disabled={profileSaving} onChange={(event) => onSavePrivacy('share_activity', event.target.checked)} /></label>
             <label className="privacy-toggle"><span><strong>{tx('shareRatingsToggle')}</strong><small>{tx('shareRatingsHint')}</small></span><input type="checkbox" checked={Boolean(profile?.share_ratings)} disabled={profileSaving} onChange={(event) => onSavePrivacy('share_ratings', event.target.checked)} /></label>
           </div>
+          <div className="blocked-users-section"><strong>{tx('blockedUsers')}</strong>{blockedProfiles.length ? blockedProfiles.map((blocked) => <div className="blocked-user-row" key={blocked.id}><span>{blocked.display_name || tx('memberRole')}</span><button type="button" className="text-button" onClick={() => onUnblock(blocked.id)}>{tx('unblock')}</button></div>) : <small>{tx('noBlockedUsers')}</small>}</div>
           <button className="account-action-row" onClick={onRequestPasswordReset}><span><strong>{tx('changePassword')}</strong><small>{tx('passwordResetHint')}</small></span><span className="account-action-arrow" aria-hidden="true">↗</span></button>
           <button className="account-action-row account-logout-row" onClick={onSignOut}><span><strong>{tx('signOut')}</strong><small>{tx('signOutHint')}</small></span><span className="account-action-arrow" aria-hidden="true">↗</span></button>
         </section>

@@ -18,7 +18,7 @@ function Avatar({ profile, className = '' }) {
   return <span className={`social-avatar ${className}`} aria-hidden="true">{profile?.avatar_url ? <img src={profile.avatar_url} alt="" loading="lazy" /> : initial}</span>;
 }
 
-function SocialPersonCard({ profile, followed, busy, lang, onFollow, onOpen }) {
+function SocialPersonCard({ profile, followed, busy, lang, onFollow, onReport, onBlock, onOpen }) {
   const tx = (key) => t(lang, key);
   return <article className="social-person-card">
     <button className="social-person-main" type="button" onClick={() => onOpen(profile.id)}>
@@ -26,7 +26,7 @@ function SocialPersonCard({ profile, followed, busy, lang, onFollow, onOpen }) {
       <span className="social-person-copy"><strong>{profile.display_name || tx('memberRole')}</strong><span className="social-rank">{tx(rankKey(profile))}</span><small>{Number(profile.followers_count || 0)} {tx('followers')}</small></span>
       <span className="social-open-mark" aria-hidden="true">↗</span>
     </button>
-    <button className={`social-follow-button ${followed ? 'is-following' : ''}`} type="button" disabled={busy} onClick={() => onFollow(profile)}>{busy ? '…' : followed ? tx('unfollowPerson') : tx('followPerson')}</button>
+    <div className="social-person-actions"><button className={`social-follow-button ${followed ? 'is-following' : ''}`} type="button" disabled={busy} onClick={() => onFollow(profile)}>{busy ? '…' : followed ? tx('unfollowPerson') : tx('followPerson')}</button><button className="social-text-action" type="button" onClick={() => onReport(profile)}>{tx('reportUser')}</button><button className="social-text-action" type="button" onClick={() => onBlock(profile)}>{tx('blockUser')}</button></div>
   </article>;
 }
 
@@ -46,7 +46,7 @@ function ActivityFeed({ activity, anime, lang, onOpenProfile, onOpenAnime }) {
   })}</div>;
 }
 
-export function CommunityPage({ profiles, followingIds, activity, anime, busyId, loading, query, lang, user, onQueryChange, onFollow, onOpenProfile, onOpenAnime, onSignIn }) {
+export function CommunityPage({ profiles, followingIds, activity, anime, busyId, loading, query, lang, user, onQueryChange, onFollow, onReport, onBlock, onOpenProfile, onOpenAnime, onSignIn }) {
   const tx = (key) => t(lang, key);
   const [showFollowing, setShowFollowing] = React.useState(false);
   const visibleProfiles = showFollowing ? profiles.filter((profile) => followingIds.includes(profile.id)) : profiles;
@@ -56,11 +56,11 @@ export function CommunityPage({ profiles, followingIds, activity, anime, busyId,
     <label className="people-search"><span aria-hidden="true">⌕</span><input type="search" value={query} onChange={(event) => onQueryChange(event.target.value)} placeholder={tx('searchPeople')} aria-label={tx('searchPeople')} /></label>
     <section className="social-content-section"><div className="social-section-heading"><h2>{tx('friendsActivity')}</h2><span className="eyebrow">{tx('community')}</span></div><ActivityFeed activity={visibleActivity} anime={anime} lang={lang} onOpenProfile={onOpenProfile} onOpenAnime={onOpenAnime} /></section>
     <div className="social-tabs"><button type="button" className={!showFollowing ? 'active' : ''} onClick={() => setShowFollowing(false)}>{tx('allPeople')}</button><button type="button" className={showFollowing ? 'active' : ''} disabled={!user} onClick={() => setShowFollowing(true)}>{tx('followingPeople')}</button></div>
-    {loading ? <div className="empty-state">{tx('loadingPeople')}</div> : visibleProfiles.length ? <div className="social-people-grid">{visibleProfiles.map((person) => <SocialPersonCard key={person.id} profile={person} followed={followingIds.includes(person.id)} busy={busyId === person.id} lang={lang} onFollow={onFollow} onOpen={onOpenProfile} />)}</div> : <div className="empty-state">{showFollowing ? tx('noFollowingPeople') : query ? tx('noPeopleMatch') : tx('noPeople')}</div>}
+    {loading ? <div className="empty-state">{tx('loadingPeople')}</div> : visibleProfiles.length ? <div className="social-people-grid">{visibleProfiles.map((person) => <SocialPersonCard key={person.id} profile={person} followed={followingIds.includes(person.id)} busy={busyId === person.id} lang={lang} onFollow={onFollow} onReport={onReport} onBlock={onBlock} onOpen={onOpenProfile} />)}</div> : <div className="empty-state">{showFollowing ? tx('noFollowingPeople') : query ? tx('noPeopleMatch') : tx('noPeople')}</div>}
   </section>;
 }
 
-export function PublicProfilePage({ profile, sharedWatchlist, activity, anime, ownProfileId, followed, busy, loading, lang, onFollow, onOpenProfile, onOpenAnime, onBack }) {
+export function PublicProfilePage({ profile, sharedWatchlist, activity, anime, ownProfileId, followed, busy, loading, lang, onFollow, onReport, onBlock, onOpenProfile, onOpenAnime, onBack }) {
   const tx = (key) => t(lang, key);
   if (loading) return <section className="social-page"><div className="empty-state">{tx('loadingProfile')}</div></section>;
   if (!profile) return <section className="social-page"><div className="empty-state">{tx('profileNotFound')}<button className="text-button social-back-link" type="button" onClick={onBack}>{tx('backToCommunity')}</button></div></section>;
@@ -69,7 +69,7 @@ export function PublicProfilePage({ profile, sharedWatchlist, activity, anime, o
     <header className="social-page-heading"><div><span className="eyebrow">{tx('publicProfile')}</span><h1>{profile.display_name || tx('memberRole')}</h1><p>{tx('publicProfileDescription')}</p></div><button className="quiet-button" type="button" onClick={onBack}>{tx('backToCommunity')}</button></header>
     <article className="public-profile-card">
       <div className="public-profile-identity"><Avatar profile={profile} className="public-profile-avatar" /><div><h2>{profile.display_name || tx('memberRole')}</h2><span className="social-rank public-rank">{tx(rankKey(profile))}</span></div></div>
-      {!isOwnProfile && <button className={`social-follow-button public-follow-button ${followed ? 'is-following' : ''}`} type="button" disabled={busy} onClick={() => onFollow(profile)}>{busy ? '…' : followed ? tx('unfollowPerson') : tx('followPerson')}</button>}
+      {!isOwnProfile && <div className="public-profile-actions"><button className={`social-follow-button public-follow-button ${followed ? 'is-following' : ''}`} type="button" disabled={busy} onClick={() => onFollow(profile)}>{busy ? '…' : followed ? tx('unfollowPerson') : tx('followPerson')}</button><button className="social-text-action" type="button" onClick={() => onReport(profile)}>{tx('reportUser')}</button><button className="social-text-action" type="button" onClick={() => onBlock(profile)}>{tx('blockUser')}</button></div>}
       <div className="public-profile-stats"><div><strong>{Number(profile.followers_count || 0)}</strong><span>{tx('followers')}</span></div><div><strong>{Number(profile.following_count || 0)}</strong><span>{tx('followingPeople')}</span></div>{profile.share_watchlist && <div><strong>{Number(profile.completed_count || 0)}</strong><span>{tx('statusCompleted')}</span></div>}{profile.share_ratings && <div><strong>{Number(profile.ratings_count || 0)}</strong><span>{tx('ratings')}</span></div>}</div>
       <p className="public-profile-note">{tx('publicProfilePrivacy')}</p>
     </article>
