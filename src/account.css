@@ -29,6 +29,21 @@ html[dir="ltr"] .main-content {
   margin-inline-start: auto;
 }
 
+.search-toggle {
+  display: grid;
+  flex: 0 0 auto;
+  width: 25px;
+  height: 30px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.search-toggle span { font-size: 21px; line-height: 1; }
+
 .hero {
   background-image: linear-gradient(270deg, #14151cf7 0%, #14151cc9 38%, #14151c20 100%), var(--hero-image);
 }
@@ -36,6 +51,22 @@ html[dir="ltr"] .main-content {
 html[dir="ltr"] .hero {
   background-image: linear-gradient(90deg, #14151cf7 0%, #14151cc9 38%, #14151c20 100%), var(--hero-image);
 }
+
+.hero.hero-welcome {
+  min-height: 330px;
+  border-color: #443442;
+  background-color: #17151d;
+  background-image: radial-gradient(ellipse at 72% 30%, #cc577a38, transparent 34%), radial-gradient(ellipse at 88% 78%, #6c54b438, transparent 32%), linear-gradient(125deg, #17151d, #211a29 56%, #17151d);
+}
+
+.hero-welcome .hero-shade { max-width: 640px; }
+.hero-welcome .hero-shade p { max-width: 520px; }
+.hero-art { position: absolute; z-index: 1; inset-block: 35px; inset-inline-end: 7%; display: grid; width: min(28vw, 275px); place-items: center; pointer-events: none; }
+.hero-art-ring { position: absolute; width: 78%; aspect-ratio: 1; border: 1px solid #ffb2c32e; border-radius: 50%; box-shadow: 0 0 0 17px #ff95b10b, 0 0 0 44px #ff95b108, inset 0 0 55px #b65a8426; }
+.hero-art-ring::before,.hero-art-ring::after { position: absolute; inset: 13%; border: 1px dashed #e59bb53d; border-radius: 50%; content: ""; }
+.hero-art-ring::after { inset: 29%; border-style: solid; border-color: #7b70b75e; }
+.hero-art-spark { position: relative; z-index: 1; display: grid; width: 100px; height: 100px; place-items: center; border: 1px solid #ffffff28; border-radius: 32px; background: linear-gradient(145deg, #ff8ba56b, #8864a86b); box-shadow: 0 20px 60px #08070c80, inset 0 1px #ffffff33; color: #ffe3ec; font-size: 52px; transform: rotate(-9deg); }
+.hero-art-word { position: absolute; z-index: 1; inset-block-end: 5%; color: #ffffff65; font-size: 10px; font-weight: 700; letter-spacing: 5px; }
 
 .account-page {
   display: grid;
@@ -102,6 +133,7 @@ html[dir="ltr"] .hero {
 .account-profile-identity { gap: 14px; min-width: 0; }
 
 .account-avatar-large {
+  position: relative;
   display: grid;
   flex: 0 0 58px;
   width: 58px;
@@ -114,7 +146,16 @@ html[dir="ltr"] .hero {
   color: #fff;
   font-size: 24px;
   font-weight: 800;
+  padding: 0;
+  overflow: hidden;
+  cursor: pointer;
 }
+
+.account-avatar-large img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.account-avatar-large:disabled { cursor: wait; opacity: .75; }
+.account-avatar-edit { position: absolute; inset-inline-end: -2px; inset-block-end: -2px; display: grid; width: 23px; height: 23px; place-items: center; border: 2px solid #1b1c23; border-radius: 50%; background: #f45c82; color: #fff; font-size: 12px; }
+.visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; clip-path: inset(50%) !important; }
+.account-photo-hint { margin: -3px 0 0; color: #81828e; font-size: 9px; line-height: 1.6; }
 
 .account-profile-copy { min-width: 0; }
 .account-name-line { flex-wrap: wrap; gap: 8px; }
@@ -161,6 +202,9 @@ html[dir="ltr"] .hero {
 .account-action-row:hover strong { color: #ffabc0; }
 .account-action-arrow { flex: 0 0 auto; color: #ff91a8; font-size: 16px; }
 .account-logout-row { border-bottom: 0; }
+.account-update-count { display: grid; min-width: 27px; height: 27px; padding-inline: 7px; place-items: center; border: 1px solid #63394b; border-radius: 20px; background: #2f2028; color: #ffb1c3; font-size: 10px; font-weight: 700; }
+.account-new-badge { flex: 0 0 auto; padding: 4px 7px; border: 1px solid #4f3843; border-radius: 20px; background: #2a2027; color: #ffadc0; font-size: 8px; }
+.user-avatar img { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 
 .account-content-panel { padding: 18px; }
 .account-title-list { display: grid; gap: 7px; margin-top: 14px; }
@@ -208,4 +252,32 @@ html[dir="ltr"] .hero {
   .account-name-line h2 { font-size: 15px; }
   .account-form-footer { align-items: flex-start; flex-direction: column; }
   .account-form-footer .primary-button { width: 100%; }
+  .hero.hero-welcome { min-height: 270px; }
+  .hero-art { inset-block: 15px; inset-inline-end: -6%; width: 42vw; opacity: .62; }
+  .hero-art-spark { width: 68px; height: 68px; border-radius: 22px; font-size: 37px; }
+  .hero-art-word { font-size: 7px; letter-spacing: 3px; }
+}
+
+@media (max-width: 540px) {
+  .search-field { position: relative; z-index: 30; }
+  .search-toggle { width: 38px; height: 38px; border-radius: 9px; }
+  .search-toggle:hover { background: #292a32; }
+  .search-field input,
+  html[dir="ltr"] .search-field input {
+    position: absolute;
+    top: 48px;
+    inset-inline-start: 0;
+    inset-inline-end: auto;
+    width: min(380px, calc(100vw - 30px));
+    height: 42px;
+    display: none;
+    padding: 0 13px;
+    border: 1px solid #454650;
+    border-radius: 11px;
+    background: #1b1c23;
+    box-shadow: 0 15px 34px #0009;
+    text-align: start;
+  }
+  .search-field.search-open input { display: block; }
+  .search-field:focus-within:not(.search-open) input { display: none; }
 }

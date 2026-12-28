@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { animeTitle, genreLabel, t } from './i18n.js';
 import { supabase } from './supabase.js';
 
@@ -13,19 +13,23 @@ export default function AccountPage({
   profile,
   savedAnime,
   progressItems,
+  followUpdates,
   ratingCount,
   lang,
   onLanguageChange,
   onSaveProfile,
+  onUploadAvatar,
   onOpenAnime,
   onShowWatchlist,
   onRequestPasswordReset,
   onSignIn,
   onSignOut,
   profileSaving,
+  avatarUploading,
 }) {
   const tx = (key) => t(lang, key);
   const [displayName, setDisplayName] = useState(profile?.display_name || '');
+  const avatarInputRef = useRef(null);
 
   useEffect(() => {
     setDisplayName(profile?.display_name || '');
@@ -64,7 +68,11 @@ export default function AccountPage({
 
       <section className="account-profile-banner">
         <div className="account-profile-identity">
-          <div className="account-avatar-large" aria-hidden="true">{initial}</div>
+          <button className="account-avatar-large" type="button" aria-label={tx('changePhoto')} title={tx('changePhoto')} onClick={() => avatarInputRef.current?.click()} disabled={avatarUploading}>
+            {profile?.avatar_url ? <img src={profile.avatar_url} alt="" /> : <span>{initial}</span>}
+            <span className="account-avatar-edit" aria-hidden="true">{avatarUploading ? '…' : '✎'}</span>
+          </button>
+          <input ref={avatarInputRef} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={(event) => { const file = event.target.files?.[0]; if (file) onUploadAvatar(file); event.target.value = ''; }} />
           <div className="account-profile-copy">
             <div className="account-name-line">
               <h2>{display}</h2>
@@ -91,6 +99,7 @@ export default function AccountPage({
           <form className="account-profile-form" onSubmit={saveProfile}>
             <label>{tx('name')}<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} minLength="2" maxLength="80" required autoComplete="name" /></label>
             <label>{tx('email')}<input value={user.email || ''} readOnly aria-readonly="true" /></label>
+            <p className="account-photo-hint">{tx('photoHint')}</p>
             <div className="account-form-footer"><span>{tx('profileNameHint')}</span><button className="primary-button" type="submit" disabled={profileSaving || displayName.trim().length < 2}>{profileSaving ? tx('saving') : tx('saveProfile')}</button></div>
           </form>
         </section>
@@ -111,6 +120,17 @@ export default function AccountPage({
       {progressItems.length > 0 && <section className="account-content-panel">
         <div className="account-content-heading"><div><span className="eyebrow">{tx('savedForYou')}</span><h2>{tx('continueWatching')}</h2></div></div>
         <div className="account-title-list">{progressItems.slice(0, 5).map(({ entry, item }) => <button className="account-title-row" key={entry.anime_id} onClick={() => onOpenAnime(item)}><span className="account-title-poster" style={{ backgroundImage: posterUrl(item.poster_path) ? `url("${posterUrl(item.poster_path)}")` : undefined }} aria-hidden="true" /><span className="account-title-copy"><strong>{animeTitle(item, lang)}</strong><small>{tx('episode')} {entry.episode_number} · {Math.floor((entry.position_seconds || 0) / 60)} {tx('minute')}</small></span><span className="account-action-arrow" aria-hidden="true">↗</span></button>)}</div>
+      </section>}
+
+      {savedAnime.length > 0 && <section className="account-content-panel">
+        <div className="account-content-heading"><div><span className="eyebrow">{tx('followingUpdates')}</span><h2>{tx('newEpisodes')}</h2></div><span className="account-update-count">{followUpdates.length}</span></div>
+        {followUpdates.length ? <div className="account-title-list">{followUpdates.slice(0, 8).map((episode) => {
+          const item = savedAnime.find((title) => title.id === episode.anime_id);
+          if (!item) return null;
+          const date = episode.air_date ? new Date(`${episode.air_date}T00:00:00Z`).toLocaleDateString(lang === 'ar' ? 'ar-IQ' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }) : '';
+          const title = lang === 'ar' ? episode.title_ar || episode.title_en : episode.title_en || episode.title_ar;
+          return <button className="account-title-row" key={episode.id} onClick={() => onOpenAnime(item)}><span className="account-title-poster" style={{ backgroundImage: posterUrl(item.poster_path) ? `url("${posterUrl(item.poster_path)}")` : undefined }} aria-hidden="true" /><span className="account-title-copy"><strong>{animeTitle(item, lang)}</strong><small>{episode.season_number > 0 ? `${tx('season')} ${episode.season_number} · ` : ''}{tx('episode')} {episode.episode_number}{title ? ` · ${title}` : ''}{date ? ` · ${date}` : ''}</small></span><span className="account-new-badge">{tx('new')}</span></button>;
+        })}</div> : <div className="account-empty-state"><span className="account-empty-icon" aria-hidden="true">◷</span><p>{tx('noNewEpisodes')}</p></div>}
       </section>}
     </div>
   );
