@@ -1,0 +1,543 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { isSupabaseConfigured, supabase } from './supabase.js';
+import { animeDescription, animeTitle, genreLabel, t } from './i18n.js';
+import AccountPage from './AccountPage.jsx';
+import './style.css';
+import './account.css';
+
+const DEFAULT_GENRES = ['أكشن', 'مغامرة', 'خيال', 'غموض', 'دراما', 'رومانسي', 'كوميدي', 'خيال علمي', 'رياضي'];
+const PALETTE = ['linear-gradient(145deg,#33243e,#9d6187 55%,#edb182)', 'linear-gradient(145deg,#183b44,#5a9e8f 55%,#e8d08a)', 'linear-gradient(145deg,#1d2b49,#5477ad 55%,#a6c7de)', 'linear-gradient(145deg,#442735,#bd625f 55%,#f0bd78)'];
+const GENRE_MAP = { action: 'أكشن', adventure: 'مغامرة', fantasy: 'خيال', mystery: 'غموض', drama: 'دراما', romance: 'رومانسي', comedy: 'كوميدي', 'sci-fi': 'خيال علمي', 'science fiction': 'خيال علمي', sports: 'رياضي' };
+
+function slugify(input) {
+  return String(input || '').trim().toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 90) || `anime-${crypto.randomUUID()}`;
+}
+
+function posterUrl(path) {
+  if (!path) return '';
+  if (/^https:\/\//i.test(path)) return path;
+  return supabase.storage.from('anime-posters').getPublicUrl(path).data.publicUrl;
+}
+
+function parseCsv(text) {
+  const rows = []; let row = []; let field = ''; let quoted = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') { field += '"'; i += 1; }
+      else if (ch === '"') quoted = false;
+      else field += ch;
+    } else if (ch === '"' && !field) quoted = true;
+    else if (ch === ',') { row.push(field); field = ''; }
+    else if (ch === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
+    else if (ch !== '\r') field += ch;
+  }
+  row.push(field); if (row.some((cell) => cell.trim())) rows.push(row);
+  if (rows.length < 2) return [];
+  const headers = rows.shift().map((h) => h.replace(/^\uFEFF/, '').trim().toLowerCase());
+  return rows.filter((cells) => cells.some((cell) => cell.trim())).map((cells) => Object.fromEntries(headers.map((h, i) => [h, (cells[i] || '').trim()])));
+}
+
+function importValue(row, names) {
+  const entries = Object.entries(row || {}).map(([key, value]) => [key.trim().toLowerCase(), value]);
+  for (const name of names) {
+    const found = entries.find(([key]) => key === name.toLowerCase());
+    if (found) return found[1];
+  }
+  return '';
+}
+
+function toAnimeRow(row, index) {
+  const title = String(importValue(row, ['title', 'name', 'title_ar', 'arabic_title', 'اسم', 'اسم الانمي', 'اسم الأنمي'])).trim();
+  const titleEn = String(importValue(row, ['title_en', 'english_title', 'name_en'])).trim();
+  if (!title) return null;
+  const rawGenre = String(importValue(row, ['genre', 'category', 'التصنيف', 'النوع']) || 'مغامرة').trim();
+  const genres = rawGenre.split(/[|;،]/).map((genre) => GENRE_MAP[genre.trim().toLowerCase()] || genre.trim()).filter(Boolean);
+  const yearValue = Number(importValue(row, ['year', 'release_year', 'السنة', 'سنة الإصدار']));
+  const episodeValue = Number(importValue(row, ['episodes', 'episode_count', 'عدد الحلقات', 'الحلقات']));
+  const description = String(importValue(row, ['description', 'synopsis', 'desc', 'الوصف', 'النبذة']) || '').trim();
+  return {
+    slug: `${slugify(title)}-${yearValue || new Date().getFullYear()}`,
+    title,
+    title_ar: title,
+    title_en: titleEn || null,
+    original_title: String(importValue(row, ['original_title', 'japanese_title'])).trim() || null,
+    description,
+    description_ar: description,
+    year: yearValue >= 1900 && yearValue <= 2200 ? yearValue : null,
+    genres,
+    episode_count: Number.isInteger(episodeValue) && episodeValue >= 0 ? episodeValue : 0,
+    status: 'ongoing',
+    is_published: true,
+  };
+}
+
+function App() {
+  const [user, setUser] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [anime, setAnime] = useState([]);
+  const [watchlist, setWatchlist] = useState([]);
+  const [followUpdates, setFollowUpdates] = useState([]);
+  const [progress, setProgress] = useState([]);
+  const [ratings, setRatings] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [genre, setGenre] = useState(() => localStorage.getItem('senpai-language') === 'en' ? 'All' : 'الكل');
+  const [page, setPage] = useState('home');
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authMode, setAuthMode] = useState('signin');
+  const [authEmail, setAuthEmail] = useState('');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [selected, setSelected] = useState(null);
+  const [episodes, setEpisodes] = useState([]);
+  const [playerEpisode, setPlayerEpisode] = useState(null);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [mobileMenu, setMobileMenu] = useState(false);
+  const [sort, setSort] = useState('newest');
+  const [lang, setLang] = useState(() => localStorage.getItem('senpai-language') === 'en' ? 'en' : 'ar');
+  const [episodesLoading, setEpisodesLoading] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(48);
+  const progressSavedAt = useRef(0);
+  const searchInputRef = useRef(null);
+  const tx = (key) => t(lang, key);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    localStorage.setItem('senpai-language', lang);
+  }, [lang]);
+
+  useEffect(() => {
+    if (searchOpen) searchInputRef.current?.focus();
+  }, [searchOpen]);
+
+  const notify = useCallback((message) => {
+    setNotice(message);
+    window.setTimeout(() => setNotice(''), 3200);
+  }, []);
+
+  const loadData = useCallback(async () => {
+    if (!supabase) { setLoading(false); return; }
+    setLoading(true); setError('');
+    try {
+      const titles = [];
+      for (let from = 0; ; from += 1000) {
+        const { data: batch, error: titleError } = await supabase.from('anime').select('*').order('created_at', { ascending: false }).range(from, from + 999);
+        if (titleError) throw titleError;
+        titles.push(...(batch || []));
+        if (!batch || batch.length < 1000) break;
+      }
+      setAnime(titles);
+
+      const allRatings = [];
+      for (let from = 0; ; from += 1000) {
+        const { data: batch, error: ratingsError } = await supabase.from('ratings').select('user_id,anime_id,score').order('updated_at', { ascending: false }).range(from, from + 999);
+        if (ratingsError) throw ratingsError;
+        allRatings.push(...(batch || []));
+        if (!batch || batch.length < 1000) break;
+      }
+      setRatings(allRatings);
+
+      if (user) {
+        const [listResult, progressResult] = await Promise.all([
+          supabase.from('watchlist').select('anime_id').eq('user_id', user.id),
+          supabase.from('watch_progress').select('*').eq('user_id', user.id).order('updated_at', { ascending: false }),
+        ]);
+        if (listResult.error || progressResult.error) throw listResult.error || progressResult.error;
+        const followedIds = (listResult.data || []).map((item) => item.anime_id);
+        setWatchlist(followedIds);
+        setProgress(progressResult.data || []);
+        if (!followedIds.length) setFollowUpdates([]);
+      } else { setWatchlist([]); setProgress([]); setFollowUpdates([]); }
+    } catch (cause) {
+      setError(`${tx('loadError')}: ${cause.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }, [user, lang]);
+
+  useEffect(() => {
+    if (!supabase) { setLoading(false); return undefined; }
+    let alive = true;
+    supabase.auth.getSession().then(({ data }) => { if (alive) setUser(data.session?.user || null); });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      setUser(session?.user || null);
+      if (event === 'PASSWORD_RECOVERY') { setAuthMode('update'); setAuthOpen(true); }
+    });
+    return () => { alive = false; subscription.unsubscribe(); };
+  }, []);
+
+  useEffect(() => {
+    if (!supabase) return;
+    if (!user) { setProfile(null); return; }
+    supabase.from('profiles').select('id,display_name,avatar_url,role').eq('id', user.id).maybeSingle()
+      .then(({ data, error: profileError }) => { if (profileError) setError(`${tx('loadError')}: ${profileError.message}`); setProfile(data); });
+  }, [user, lang]);
+
+  useEffect(() => {
+    if (!supabase || !user || page !== 'account' || !watchlist.length) {
+      if (!user || !watchlist.length) setFollowUpdates([]);
+      return undefined;
+    }
+    let alive = true;
+    async function loadFollowUpdates() {
+      try {
+        const { data: followedRows, error: listError } = await supabase.from('watchlist').select('anime_id,created_at').eq('user_id', user.id);
+        if (listError) throw listError;
+        const followedIds = (followedRows || []).map((item) => item.anime_id);
+        if (!followedIds.length) { if (alive) setFollowUpdates([]); return; }
+        const { data: latestEpisodes, error: updatesError } = await supabase.from('episodes')
+          .select('id,anime_id,season_number,episode_number,title_ar,title_en,air_date')
+          .in('anime_id', followedIds).not('air_date', 'is', null).order('air_date', { ascending: false }).limit(100);
+        if (updatesError) throw updatesError;
+        const followedAt = new Map((followedRows || []).map((item) => [item.anime_id, String(item.created_at || '').slice(0, 10)]));
+        if (alive) setFollowUpdates((latestEpisodes || []).filter((episode) => episode.air_date >= (followedAt.get(episode.anime_id) || '')).slice(0, 8));
+      } catch (cause) {
+        if (alive) setError(`${tx('loadError')}: ${cause.message}`);
+      }
+    }
+    loadFollowUpdates();
+    return () => { alive = false; };
+  }, [page, user, watchlist, lang]);
+
+  useEffect(() => { loadData(); }, [loadData]);
+  useEffect(() => { setVisibleCount(48); }, [query, genre, page, sort, lang]);
+
+  const genres = useMemo(() => [tx('all'), ...new Set(anime.flatMap((item) => item.genres || []).map((item) => genreLabel(item, lang)))], [anime, lang]);
+  const visibleAnime = useMemo(() => {
+    let result = anime.filter((item) => {
+      const itemGenres = (item.genres || []).map((value) => genreLabel(value, lang));
+      return (genre === tx('all') || itemGenres.includes(genre)) && `${animeTitle(item, lang)} ${item.title || ''} ${item.title_en || ''} ${item.title_ar || ''} ${item.original_title || ''} ${itemGenres.join(' ')}`.toLowerCase().includes(query.toLowerCase());
+    });
+    if (page === 'list') result = result.filter((item) => watchlist.includes(item.id));
+    if (sort === 'year') result = [...result].sort((a, b) => (b.year || 0) - (a.year || 0));
+    else result = [...result].sort((a, b) => Number(b.featured) - Number(a.featured) || new Date(b.created_at) - new Date(a.created_at));
+    return result;
+  }, [anime, genre, query, page, sort, watchlist, lang]);
+  const featured = anime.find((item) => item.featured) || anime[0];
+  const savedAnime = useMemo(() => anime.filter((item) => watchlist.includes(item.id)), [anime, watchlist]);
+  const progressItems = useMemo(() => progress.map((entry) => ({ entry, item: anime.find((title) => title.id === entry.anime_id) })).filter((row) => row.item), [anime, progress]);
+  const ratingCount = useMemo(() => ratings.filter((rating) => rating.user_id === user?.id).length, [ratings, user]);
+
+  function openAccount() {
+    setPage('account'); setMobileMenu(false); setSearchOpen(false); setGenre(tx('all'));
+    if (!user) { setAuthMode('signin'); setAuthEmail(''); setAuthOpen(true); }
+  }
+
+  function navigateTo(nextPage) {
+    setPage(nextPage); setMobileMenu(false); setSearchOpen(false); setGenre(tx('all'));
+  }
+
+  function changeLanguage(nextLanguage) {
+    setLang(nextLanguage);
+    setGenre(nextLanguage === 'ar' ? 'الكل' : 'All');
+  }
+
+  async function saveProfileName(name) {
+    const nextName = String(name || '').trim();
+    if (!user || !supabase) return false;
+    if (nextName.length < 2) { setError(tx('invalidName')); return false; }
+    setProfileSaving(true); setError('');
+    try {
+      const { data, error: profileError } = await supabase.from('profiles').update({ display_name: nextName }).eq('id', user.id).select('id,display_name,avatar_url,role').single();
+      if (profileError) throw profileError;
+      setProfile(data); notify(tx('profileSaved')); return true;
+    } catch (cause) {
+      setError(`${tx('saveError')}: ${cause.message}`); return false;
+    } finally { setProfileSaving(false); }
+  }
+
+  async function uploadProfileAvatar(file) {
+    const allowedTypes = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif' };
+    if (!user || !supabase || !file) return;
+    if (!allowedTypes[file.type] || file.size > 2 * 1024 * 1024) {
+      setError(tx('avatarUploadError')); return;
+    }
+    setAvatarUploading(true); setError('');
+    const bucket = supabase.storage.from('profile-avatars');
+    const path = `${user.id}/${crypto.randomUUID()}.${allowedTypes[file.type]}`;
+    try {
+      const { error: uploadError } = await bucket.upload(path, file, { upsert: false, contentType: file.type, cacheControl: '3600' });
+      if (uploadError) throw uploadError;
+      const avatarUrl = bucket.getPublicUrl(path).data.publicUrl;
+      const { data, error: profileError } = await supabase.from('profiles').update({ avatar_url: avatarUrl }).eq('id', user.id).select('id,display_name,avatar_url,role').single();
+      if (profileError) { await bucket.remove([path]); throw profileError; }
+      setProfile(data);
+      const marker = '/storage/v1/object/public/profile-avatars/';
+      if (profile?.avatar_url?.includes(marker)) {
+        const oldPath = profile.avatar_url.split(marker)[1].split('?')[0];
+        if (oldPath.startsWith(`${user.id}/`) && oldPath !== path) {
+          try { await bucket.remove([oldPath]); } catch { /* The new profile photo is already saved. */ }
+        }
+      }
+      notify(tx('photoUpdated'));
+    } catch (cause) {
+      setError(`${tx('photoUploadFailed')}: ${cause.message}`);
+    } finally { setAvatarUploading(false); }
+  }
+
+  async function submitAuth(event) {
+    event.preventDefault(); setError('');
+    const form = new FormData(event.currentTarget); const email = authEmail.trim(); const password = String(form.get('password')); const displayName = String(form.get('displayName') || '').trim();
+    if (authMode === 'reset') {
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+      if (resetError) { setError(resetError.message); return; }
+      setAuthOpen(false); notify(lang === 'ar' ? 'أرسلنا رابط تغيير كلمة المرور إلى بريدك.' : 'Password reset link sent to your email.'); return;
+    }
+    if (authMode === 'update') {
+      const { error: updateError } = await supabase.auth.updateUser({ password });
+      if (updateError) { setError(updateError.message); return; }
+      setAuthOpen(false); notify(lang === 'ar' ? 'تم تغيير كلمة المرور.' : 'Password updated.'); return;
+    }
+    const result = authMode === 'signup'
+      ? await supabase.auth.signUp({ email, password, options: { data: { display_name: displayName }, emailRedirectTo: window.location.origin } })
+      : await supabase.auth.signInWithPassword({ email, password });
+    if (result.error) { setError(result.error.message); return; }
+    if (authMode === 'signup' && !result.data.session) { notify(lang === 'ar' ? 'افحص بريدك واضغط رابط التأكيد، ثم ارجع لتسجيل الدخول.' : 'Check your email, confirm your account, then sign in.'); setAuthOpen(false); return; }
+    setAuthOpen(false); notify(authMode === 'signup' ? (lang === 'ar' ? 'تم إنشاء الحساب.' : 'Account created.') : (lang === 'ar' ? 'تم تسجيل الدخول.' : 'Signed in.'));
+  }
+
+  async function signOut() {
+    const { error: signOutError } = await supabase.auth.signOut();
+    if (signOutError) setError(signOutError.message); else { setPage('home'); setMobileMenu(false); notify(lang === 'ar' ? 'تم تسجيل الخروج.' : 'Signed out.'); }
+  }
+
+  async function toggleWatchlist(item) {
+    if (!user) { setAuthMode('signin'); setAuthOpen(true); return; }
+    const exists = watchlist.includes(item.id);
+    const result = exists
+      ? await supabase.from('watchlist').delete().eq('user_id', user.id).eq('anime_id', item.id)
+      : await supabase.from('watchlist').insert({ user_id: user.id, anime_id: item.id });
+    if (result.error) { setError(result.error.message); return; }
+    setWatchlist((current) => exists ? current.filter((id) => id !== item.id) : [...current, item.id]);
+    notify(exists ? (lang === 'ar' ? 'أزلنا هذا الأنمي من متابعتك.' : 'You unfollowed this anime.') : (lang === 'ar' ? 'بدأت متابعة هذا الأنمي.' : 'You are now following this anime.'));
+  }
+
+  async function rateAnime(item, score) {
+    if (!user) { setAuthMode('signin'); setAuthOpen(true); return; }
+    const { error: ratingError } = await supabase.from('ratings').upsert({ user_id: user.id, anime_id: item.id, score, updated_at: new Date().toISOString() }, { onConflict: 'user_id,anime_id' });
+    if (ratingError) { setError(ratingError.message); return; }
+    setRatings((current) => [...current.filter((rating) => rating.anime_id !== item.id || rating.user_id !== user.id), { anime_id: item.id, score, user_id: user.id }]);
+    notify(lang === 'ar' ? 'حُفظ تقييمك.' : 'Your rating was saved.');
+  }
+
+  async function openTitle(item) {
+    setSelected(item); setEpisodes([]); setError(''); setEpisodesLoading(Boolean(item.tmdb_id));
+    const loadEpisodes = () => supabase.from('episodes').select('*').eq('anime_id', item.id).order('season_number').order('episode_number');
+    let result = await loadEpisodes();
+    if (!result.error && item.tmdb_id) {
+      const syncedAt = item.episodes_synced_at ? new Date(item.episodes_synced_at).getTime() : 0;
+      if (!result.data?.length || Date.now() - syncedAt > 12 * 60 * 60 * 1000) {
+        try {
+          const response = await fetch('/api/tmdb-sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'episodes', animeId: item.id }) });
+          if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.error || `HTTP ${response.status}`); }
+          result = await loadEpisodes();
+        } catch (cause) { setError(`${lang === 'ar' ? 'تعذر تحديث بيانات الحلقات' : 'Could not refresh episode details'}: ${cause.message}`); }
+      }
+    }
+    if (result.error) setError(result.error.message); else setEpisodes(result.data || []);
+    setEpisodesLoading(false);
+  }
+
+  async function saveProgress(position, episode = playerEpisode) {
+    if (!user || !selected || !episode) return;
+    const payload = { user_id: user.id, anime_id: selected.id, episode_number: episode.episode_number, position_seconds: Math.floor(position), updated_at: new Date().toISOString() };
+    const { error: progressError } = await supabase.from('watch_progress').upsert(payload, { onConflict: 'user_id,anime_id' });
+    if (!progressError) setProgress((current) => [payload, ...current.filter((entry) => entry.anime_id !== selected.id)]);
+    else setError(progressError.message);
+  }
+
+  function handleVideoTime(event) {
+    const now = Date.now();
+    if (now - progressSavedAt.current > 15000) { progressSavedAt.current = now; saveProgress(event.currentTarget.currentTime); }
+  }
+
+  if (!isSupabaseConfigured) return <SetupScreen lang={lang} onLanguageChange={setLang} />;
+
+  return <div className="app-shell">
+    <aside className={`sidebar ${mobileMenu ? 'sidebar-open' : ''}`}>
+      <a className="brand" href="#home" onClick={(event) => { event.preventDefault(); navigateTo('home'); }}><span className="brand-mark">✦</span><span>سِنباي<span className="pink">.</span></span></a>
+      <div className="side-heading">{tx('nav')}</div>
+      <button className={`side-link ${page === 'home' ? 'active' : ''}`} onClick={() => navigateTo('home')}>⌂ <span>{tx('home')}</span></button>
+      <button className={`side-link ${page === 'list' ? 'active' : ''}`} onClick={() => navigateTo('list')}>♡ <span>{tx('watchlist')}</span><small>{watchlist.length}</small></button>
+      <button className={`side-link ${page === 'account' ? 'active' : ''}`} onClick={openAccount}>♙ <span>{tx('accountNav')}</span></button>
+      {profile?.role === 'admin' && <button className="side-link admin-link" onClick={() => setAdminOpen(true)}>＋ <span>{tx('manage')}</span></button>}
+      <div className="side-heading">{tx('genres')}</div>
+      <div className="genre-links">{genres.slice(1).map((item) => <button key={item} className={genre === item ? 'selected' : ''} onClick={() => { setGenre(item); setPage('home'); setMobileMenu(false); setSearchOpen(false); }}>{item}</button>)}</div>
+      <div className="side-note"><strong>{tx('safeTitle')}</strong><span>{tx('safeBody')}</span></div>
+    </aside>
+    <main className="main-content">
+      <header className="topbar">
+        <button className="menu-button" aria-label={tx('menu')} onClick={() => setMobileMenu((open) => !open)}>☰</button>
+        <nav><button className={page === 'home' ? 'active' : ''} onClick={() => navigateTo('home')}>{tx('home')}</button><button className={page === 'list' ? 'active' : ''} onClick={() => navigateTo('list')}>{tx('watchlist')}</button><button className={page === 'account' ? 'active' : ''} onClick={openAccount}>{tx('accountNav')}</button></nav>
+        <div className="top-tools"><div className={`search-field ${searchOpen ? 'search-open' : ''}`}>
+            <button className="search-toggle" type="button" aria-label={tx('search')} aria-expanded={searchOpen} onClick={() => { if (window.matchMedia('(max-width: 540px)').matches) setSearchOpen((open) => !open); else searchInputRef.current?.focus(); }}><span aria-hidden="true">⌕</span></button>
+            <input ref={searchInputRef} aria-label={tx('search')} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') { setSearchOpen(false); event.currentTarget.blur(); } }} placeholder={tx('search')} />
+          </div>
+          <select className="language-select" aria-label={lang === 'ar' ? 'لغة الموقع' : 'Site language'} value={lang} onChange={(event) => changeLanguage(event.target.value)}><option value="ar">العربية</option><option value="en">English</option></select>
+          {profile?.role === 'admin' && <button className="admin-icon" title={tx('manage')} onClick={() => setAdminOpen(true)}>＋</button>}
+          {user ? <div className="user-controls"><span className="user-name">{profile?.display_name || user.email}</span><button className="user-avatar" title={tx('accountNav')} aria-label={tx('accountNav')} onClick={openAccount}>{profile?.avatar_url ? <img src={profile.avatar_url} alt="" /> : (profile?.display_name || user.email || 'س').slice(0, 1)}</button></div> : <button className="login-button" onClick={() => { setAuthMode('signin'); setAuthEmail(''); setError(''); setAuthOpen(true); }}>{tx('login')}</button>}
+        </div>
+      </header>
+      <div className="content-wrap">
+        {error && <div className="alert" role="alert"><span>{error}</span><button onClick={() => setError('')}>{tx('close')}</button></div>}
+        {page === 'home' && <section className={`hero ${featured ? 'hero-featured' : 'hero-welcome'}`} style={featured?.poster_path ? { '--hero-image': `url("${posterUrl(featured.poster_path)}")` } : undefined}>
+          <div className="hero-shade">
+            <span className="eyebrow">{featured ? (featured.featured ? tx('featured') : tx('fromLibrary')) : tx('bannerEyebrow')}</span>
+            <h1>{featured ? animeTitle(featured, lang) : tx('bannerTitle')}</h1>
+            <p>{featured ? (animeDescription(featured, lang) || tx('discover')) : tx('bannerBody')}</p>
+            {featured ? <><div className="hero-meta">{(featured.genres || []).slice(0, 3).map((item) => genreLabel(item, lang)).join(' · ')} <span>{featured.year || '—'}</span><span>{featured.episode_count || '—'} {tx('episode')}</span></div><div className="hero-actions"><button className="primary-button" onClick={() => openTitle(featured)}>{tx('details')}</button><button className="secondary-button" onClick={() => toggleWatchlist(featured)}>{watchlist.includes(featured.id) ? tx('inWatchlist') : tx('addWatchlist')}</button></div></> : <div className="hero-actions"><button className="primary-button" onClick={() => document.getElementById('library-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{tx('bannerBrowse')}</button><button className="secondary-button" onClick={openAccount}>{user ? tx('accountNav') : tx('signup')}</button></div>}
+          </div>
+          {!featured && <div className="hero-art" aria-hidden="true"><span className="hero-art-ring" /><span className="hero-art-spark">✦</span><span className="hero-art-word">SENPAI</span></div>}
+        </section>}
+        {page === 'account' && <AccountPage user={user} profile={profile} savedAnime={savedAnime} progressItems={progressItems} followUpdates={followUpdates} ratingCount={ratingCount} lang={lang} onLanguageChange={changeLanguage} onSaveProfile={saveProfileName} onUploadAvatar={uploadProfileAvatar} onOpenAnime={openTitle} onShowWatchlist={() => navigateTo('list')} onRequestPasswordReset={() => { setAuthMode('reset'); setAuthEmail(user?.email || ''); setError(''); setAuthOpen(true); }} onSignIn={() => { setAuthMode('signin'); setAuthEmail(''); setError(''); setAuthOpen(true); }} onSignOut={signOut} profileSaving={profileSaving} avatarUploading={avatarUploading} />}
+        {(page === 'home' || page === 'list') && <>
+          <div className="genre-chips"><button className={genre === tx('all') ? 'on' : ''} onClick={() => setGenre(tx('all'))}>{tx('all')}</button>{genres.slice(1).map((item) => <button key={item} className={genre === item ? 'on' : ''} onClick={() => setGenre(item)}>{item}</button>)}</div>
+          <section className="section-block" id="library-section"><div className="section-header"><div><span className="eyebrow">{page === 'list' ? tx('account') : tx('discover')}</span><h2>{page === 'list' ? tx('watchlist') : tx('animeLibrary')}</h2></div><label className="sort-select">{tx('sort')}<select value={sort} onChange={(event) => setSort(event.target.value)}><option value="newest">{tx('newest')}</option><option value="year">{tx('releaseYear')}</option></select></label></div>
+            {page === 'list' && !user ? <div className="empty-state account-list-gate"><p>{tx('accountSignInBody')}</p><button className="primary-button" onClick={() => { setAuthMode('signin'); setAuthEmail(''); setAuthOpen(true); }}>{tx('signin')}</button></div> : loading ? <div className="empty-state">{tx('loadingLibrary')}</div> : visibleAnime.length ? <><div className="anime-grid">{visibleAnime.slice(0, visibleCount).map((item) => <AnimeCard key={item.id} item={item} ratings={ratings} onOpen={openTitle} onSave={toggleWatchlist} saved={watchlist.includes(item.id)} lang={lang} />)}</div>{visibleAnime.length > visibleCount && <div className="load-more-wrap"><button className="secondary-button" onClick={() => setVisibleCount((count) => count + 48)}>{tx('loadMore')}</button></div>}</> : <div className="empty-state">{query ? tx('noSearchResults') : page === 'list' ? tx('emptyList') : tx('emptyCatalog')}</div>}
+          </section>
+        </>}
+        {progress.length > 0 && page === 'home' && <section className="section-block"><div className="section-header"><div><span className="eyebrow">{tx('savedForYou')}</span><h2>{tx('continueWatching')}</h2></div></div><div className="progress-list">{progress.slice(0, 6).map((entry) => { const item = anime.find((title) => title.id === entry.anime_id); return item ? <button key={entry.anime_id} className="progress-card" onClick={() => openTitle(item)}><span className="progress-poster" style={{ backgroundImage: posterUrl(item.poster_path) ? `url("${posterUrl(item.poster_path)}")` : PALETTE[1] }} /><span><strong>{animeTitle(item, lang)}</strong><small>{tx('episode')} {entry.episode_number} · {lang === 'ar' ? 'عند' : 'at'} {Math.floor(entry.position_seconds / 60)} {tx('minute')}</small></span></button> : null; })}</div></section>}
+        <footer className="site-footer"><span>© {new Date().getFullYear()} {lang === 'ar' ? 'سِنباي' : 'Senpai'}</span><span>{tx('rightsFooter')}</span><details className="tmdb-about"><summary>{lang === 'ar' ? 'المصادر' : 'Credits'}</summary><a className="tmdb-credit" href="https://www.themoviedb.org/" target="_blank" rel="noreferrer"><img className="tmdb-logo" src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_square_2-d537fb228cf3ded904ef09b136fe3fec72548ebc1fea3fbbd1ad9e36364db38b.svg" alt="TMDB" />{tx('tmdbAttribution')}</a></details></footer>
+      </div>
+    </main>
+
+    {authOpen && <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthOpen(false); }}><section className="dialog auth-dialog" role="dialog" aria-modal="true" aria-labelledby="auth-heading"><button className="close-button" onClick={() => setAuthOpen(false)} aria-label={tx('close')}>×</button><span className="eyebrow">{tx('accountTitle')}</span><h2 id="auth-heading">{authMode === 'signup' ? tx('signup') : authMode === 'reset' ? tx('reset') : authMode === 'update' ? tx('newPasswordTitle') : tx('signin')}</h2><p>{tx('authDescription')}</p><form onSubmit={submitAuth} className="stack-form">{authMode === 'signup' && <label>{tx('name')}<input name="displayName" autoComplete="name" required minLength="2" /></label>}{authMode !== 'update' && <label>{tx('email')}<input name="email" type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} required /></label>}{authMode !== 'reset' && <label>{authMode === 'update' ? tx('passwordNew') : tx('password')}<input name="password" type="password" autoComplete={authMode === 'signup' || authMode === 'update' ? 'new-password' : 'current-password'} required={authMode !== 'reset'} minLength="8" /></label>}<button className="primary-button" type="submit">{authMode === 'signup' ? tx('submitSignup') : authMode === 'reset' ? tx('submitReset') : authMode === 'update' ? tx('submitPassword') : tx('submitSignin')}</button></form>{authMode === 'signin' && <div className="switch-auth"><button onClick={() => setAuthMode('reset')}>{tx('forgotPassword')}</button></div>}{authMode !== 'reset' && authMode !== 'update' && <div className="switch-auth">{authMode === 'signup' ? tx('haveAccount') : tx('newUser')} <button onClick={() => setAuthMode(authMode === 'signup' ? 'signin' : 'signup')}>{authMode === 'signup' ? tx('signin') : tx('createAccount')}</button></div>}{error && <p className="form-error">{error}</p>}</section></div>}
+
+    {selected && !playerEpisode && <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}><section className="dialog detail-dialog" role="dialog" aria-modal="true" aria-labelledby="detail-heading"><button className="close-button" onClick={() => setSelected(null)} aria-label={tx('close')}>×</button><div className="detail-layout"><div className="detail-poster" style={{ backgroundImage: posterUrl(selected.poster_path) ? `url("${posterUrl(selected.poster_path)}")` : PALETTE[0] }} /><div><span className="eyebrow">{(selected.genres || []).map((item) => genreLabel(item, lang)).join(' · ')}</span><h2 id="detail-heading">{animeTitle(selected, lang)}</h2>{selected.original_title && <div className="muted">{selected.original_title}</div>}<p>{animeDescription(selected, lang) || tx('noSynopsis')}</p><div className="detail-meta">{selected.year || '—'} · {selected.episode_count || 0} {tx('episode')} · {selected.status === 'completed' ? tx('ended') : selected.status === 'upcoming' ? tx('upcoming') : tx('ongoing')}</div><div className="detail-actions"><button className="secondary-button" onClick={() => toggleWatchlist(selected)}>{watchlist.includes(selected.id) ? tx('inWatchlist') : tx('addWatchlist')}</button><div className="stars" aria-label={lang === 'ar' ? 'تقييم من خمس نجوم' : 'Five star rating'}>{[1,2,3,4,5].map((score) => <button key={score} className={ratings.find((rating) => rating.user_id === user?.id && rating.anime_id === selected.id)?.score >= score ? 'star on' : 'star'} onClick={() => rateAnime(selected, score)} aria-label={`${score} / 5`}>★</button>)}</div></div></div></div>
+          <div className="episodes-heading"><h3>{lang === 'ar' ? 'الحلقات' : 'Episodes'}</h3>{episodesLoading ? <span className="muted">{tx('syncingEpisodes')}</span> : episodes.length === 0 && <span className="muted">{tx('noEpisodes')}</span>}</div><div className="episode-grid">{episodes.map((episode) => <button key={episode.id} className="episode-button" disabled={!episode.video_url} onClick={() => { setPlayerEpisode(episode); progressSavedAt.current = 0; }}>{episode.season_number > 0 ? `${tx('season')} ${episode.season_number} · ` : ''}{tx('episodeWord')} {episode.episode_number}{(lang === 'ar' ? episode.title_ar || episode.title : episode.title_en || episode.title) ? ` — ${lang === 'ar' ? episode.title_ar || episode.title : episode.title_en || episode.title}` : ''}{episode.air_date ? ` · ${episode.air_date}` : ''}</button>)}</div>
+        </section></div>}
+
+    {selected && playerEpisode && <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPlayerEpisode(null); }}><section className="dialog player-dialog" role="dialog" aria-modal="true" aria-labelledby="player-heading"><button className="close-button" onClick={() => setPlayerEpisode(null)} aria-label={tx('close')}>×</button><span className="eyebrow">{animeTitle(selected, lang)}</span><h2 id="player-heading">{tx('episodeWord')} {playerEpisode.episode_number}{playerEpisode.title ? ` — ${playerEpisode.title}` : ''}</h2>{playerEpisode.video_url ? <video className="video-player" controls autoPlay src={playerEpisode.video_url} onTimeUpdate={handleVideoTime} onEnded={(event) => saveProgress(event.currentTarget.duration || event.currentTarget.currentTime)} /> : <div className="video-placeholder">{tx('licensedVideo')}</div>}<p className="muted">{tx('rightsPlayer')}</p></section></div>}
+
+    {adminOpen && profile?.role === 'admin' && <AdminPanel anime={anime} onClose={() => setAdminOpen(false)} onRefresh={loadData} notify={notify} lang={lang} />}
+    {notice && <div className="toast" role="status">{notice}</div>}
+  </div>;
+}
+
+function AnimeCard({ item, ratings, saved, onOpen, onSave, lang }) {
+  const scores = ratings.filter((rating) => rating.anime_id === item.id).map((rating) => rating.score);
+  const average = scores.length ? (scores.reduce((sum, score) => sum + score, 0) / scores.length).toFixed(1) : null;
+  const poster = posterUrl(item.poster_path);
+  const title = animeTitle(item, lang);
+  const status = item.status === 'completed' ? t(lang, 'ended') : item.status === 'upcoming' ? t(lang, 'upcoming') : t(lang, 'ongoing');
+  return <article className="anime-card"><button className="poster-button" onClick={() => onOpen(item)} aria-label={`${lang === 'ar' ? 'تفاصيل' : 'Details'} ${title}`}><div className="poster" style={{ backgroundImage: poster ? `url("${poster}")` : PALETTE[(title.length + (item.year || 0)) % PALETTE.length] }}><span className="poster-label">{status}</span>{average && <span className="poster-rating">★ {average}</span>}<span className="poster-title">{title}</span></div></button><div className="card-details"><button className="card-title" onClick={() => onOpen(item)}>{title}</button><button className={`save-small ${saved ? 'saved' : ''}`} onClick={() => onSave(item)} aria-label={t(lang, saved ? 'unfollowTitle' : 'followTitle')}>{saved ? '♥' : '♡'}</button><small>{item.genres?.slice(0, 2).map((itemGenre) => genreLabel(itemGenre, lang)).join(' · ') || (lang === 'ar' ? 'أنمي' : 'Anime')} · {item.year || '—'}</small></div></article>;
+}
+
+function AdminPanel({ anime, onClose, onRefresh, notify, lang }) {
+  const tx = (key) => t(lang, key);
+  const [draft, setDraft] = useState({ title: '', title_en: '', original_title: '', description: '', description_en: '', year: '', genres: '', episode_count: '', status: 'ongoing', is_published: true, featured: false });
+  const [editing, setEditing] = useState(null);
+  const [poster, setPoster] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [adminError, setAdminError] = useState('');
+  const [tmdbMessage, setTmdbMessage] = useState('');
+  const [adminQuery, setAdminQuery] = useState('');
+  const [episodeDraft, setEpisodeDraft] = useState({ anime_id: '', season_number: 1, episode_number: 1, title: '', video_url: '', is_published: false });
+  const matchingAnime = anime.filter((item) => `${animeTitle(item, lang)} ${item.title || ''} ${item.title_en || ''} ${item.original_title || ''}`.toLowerCase().includes(adminQuery.toLowerCase()));
+  const adminTitleRows = matchingAnime.slice(0, 100);
+  const adminEpisodeOptions = matchingAnime.slice(0, 500);
+
+  function edit(item) { setEditing(item.id); setPoster(null); setDraft({ title: item.title_ar || item.title || '', title_en: item.title_en || '', original_title: item.original_title || '', description: item.description_ar || item.description || '', description_en: item.description_en || '', year: item.year || '', genres: (item.genres || []).join(', '), episode_count: item.episode_count || '', status: item.status || 'ongoing', is_published: item.is_published, featured: item.featured }); }
+  function reset() { setEditing(null); setPoster(null); setDraft({ title: '', title_en: '', original_title: '', description: '', description_en: '', year: '', genres: '', episode_count: '', status: 'ongoing', is_published: true, featured: false }); }
+
+  async function saveAnime(event) {
+    event.preventDefault(); setBusy(true); setAdminError('');
+    const arabicTitle = draft.title.trim(); const englishTitle = draft.title_en.trim();
+    const payload = { slug: editing ? anime.find((item) => item.id === editing)?.slug || slugify(arabicTitle || englishTitle) : slugify(arabicTitle || englishTitle), title: arabicTitle || englishTitle, title_ar: arabicTitle || null, title_en: englishTitle || null, original_title: draft.original_title.trim() || null, description: draft.description.trim() || draft.description_en.trim(), description_ar: draft.description.trim() || null, description_en: draft.description_en.trim() || null, year: draft.year ? Number(draft.year) : null, genres: draft.genres.split(/[,،|;]/).map((item) => item.trim()).filter(Boolean), episode_count: Number(draft.episode_count) || 0, status: draft.status, is_published: draft.is_published, featured: draft.featured };
+    const write = editing
+      ? supabase.from('anime').update(payload).eq('id', editing)
+      : supabase.from('anime').insert(payload);
+    const { data, error: saveError } = await write.select().single();
+    if (saveError) { setAdminError(saveError.message); setBusy(false); return; }
+    if (poster) {
+      const extension = poster.name.split('.').pop().toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+      const path = `${data.id}/${crypto.randomUUID()}.${extension}`;
+      const { error: uploadError } = await supabase.storage.from('anime-posters').upload(path, poster, { upsert: true, contentType: poster.type, cacheControl: '3600' });
+      if (uploadError) { setAdminError(`تم حفظ بيانات الأنمي لكن فشل رفع الغلاف: ${uploadError.message}`); setBusy(false); return; }
+      const { error: posterError } = await supabase.from('anime').update({ poster_path: path }).eq('id', data.id);
+      if (posterError) { setAdminError(posterError.message); setBusy(false); return; }
+    }
+    await onRefresh(); setBusy(false); reset(); notify(editing ? (lang === 'ar' ? 'تم تحديث العنوان.' : 'Title updated.') : (lang === 'ar' ? 'تمت إضافة العنوان.' : 'Title added.'));
+  }
+
+  async function deleteAnime(item) {
+    if (!window.confirm(lang === 'ar' ? `حذف «${animeTitle(item, lang)}» وكل حلقاته؟` : `Delete “${animeTitle(item, lang)}” and all its episodes?`)) return;
+    const { error: deleteError } = await supabase.from('anime').delete().eq('id', item.id);
+    if (deleteError) setAdminError(deleteError.message); else { notify(lang === 'ar' ? 'تم حذف العنوان.' : 'Title deleted.'); await onRefresh(); }
+  }
+
+  async function saveEpisode(event) {
+    event.preventDefault(); setBusy(true); setAdminError('');
+    const { error: episodeError } = await supabase.from('episodes').upsert({ ...episodeDraft, season_number: Number(episodeDraft.season_number), episode_number: Number(episodeDraft.episode_number), title: episodeDraft.title.trim(), video_url: episodeDraft.video_url.trim() || null }, { onConflict: 'anime_id,season_number,episode_number' });
+    if (episodeError) setAdminError(episodeError.message); else { notify(lang === 'ar' ? 'تم حفظ بيانات الحلقة.' : 'Episode saved.'); setEpisodeDraft((current) => ({ ...current, title: '', video_url: '', episode_number: Number(current.episode_number) + 1 })); }
+    setBusy(false);
+  }
+
+  async function importFile(event) {
+    const file = event.target.files?.[0]; if (!file) return;
+    setBusy(true); setAdminError('');
+    try {
+      const content = await file.text();
+      let rows;
+      if (file.name.toLowerCase().endsWith('.json')) { const value = JSON.parse(content); rows = Array.isArray(value) ? value : (value.anime || value.titles || []); }
+      else rows = parseCsv(content);
+       if (!Array.isArray(rows) || !rows.length) throw new Error(lang === 'ar' ? 'الملف لا يحتوي عناوين.' : 'The file has no titles.');
+      const unique = new Map();
+      rows.forEach((row, index) => { const item = toAnimeRow(row, index); if (item) unique.set(item.slug, item); });
+      const records = [...unique.values()];
+       if (!records.length) throw new Error(lang === 'ar' ? 'لم نجد عمود title أو اسم في الملف.' : 'Could not find a title or name column.');
+      for (let start = 0; start < records.length; start += 100) {
+        const { error: importError } = await supabase.from('anime').upsert(records.slice(start, start + 100), { onConflict: 'slug' });
+        if (importError) throw importError;
+      }
+       await onRefresh(); notify(lang === 'ar' ? `تم استيراد ${records.length} عنوانًا.` : `Imported ${records.length} titles.`);
+     } catch (cause) { setAdminError(`${lang === 'ar' ? 'تعذر الاستيراد' : 'Import failed'}: ${cause.message}`); }
+    finally { setBusy(false); event.target.value = ''; }
+  }
+
+  function downloadTemplate() {
+    const data = 'title,original_title,genre,year,episodes,description\n"مدينة أوراق الخريف",Autumn Paper Town,دراما,2026,12,"تصل رسالة قديمة إلى مكتبة صغيرة وتغيّر حياة سكان الحي."';
+    const url = URL.createObjectURL(new Blob([data], { type: 'text/csv;charset=utf-8' })); const link = document.createElement('a'); link.href = url; link.download = 'senpai-catalog.csv'; link.click(); URL.revokeObjectURL(url);
+  }
+
+  async function syncTmdbCatalog() {
+    setBusy(true); setAdminError(''); setTmdbMessage('');
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      let imported = 0; let finalBody = null;
+      for (let batch = 0; batch < 5; batch += 1) {
+        const response = await fetch('/api/tmdb-sync', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` }, body: JSON.stringify({ action: 'catalog' }) });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
+        imported += Number(body.imported || 0); finalBody = body;
+        setTmdbMessage(`${lang === 'ar' ? 'تم استيراد' : 'Imported'} ${imported} · ${body.done ? tx('tmdbCatalogDone') : `${lang === 'ar' ? 'الصفحة التالية' : 'Next page'} ${body.nextPage} / ${body.totalPages}`}`);
+        if (body.done) break;
+      }
+      const message = finalBody?.done ? `${tx('tmdbCatalogDone')} (${finalBody.totalImported || imported})` : `${lang === 'ar' ? 'تمت إضافة' : 'Added'} ${imported} ${lang === 'ar' ? 'عنوانًا. اضغط مجددًا للمتابعة.' : 'titles. Click again to continue.'}`;
+      setTmdbMessage(message); notify(message); await onRefresh();
+    } catch (cause) { setAdminError(`${lang === 'ar' ? 'فشل استيراد TMDB' : 'TMDB import failed'}: ${cause.message}`); }
+    finally { setBusy(false); }
+  }
+
+  return <div className="overlay admin-overlay"><section className="dialog admin-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-heading"><button className="close-button" onClick={onClose} aria-label={tx('close')}>×</button><span className="eyebrow">{tx('adminPermissions')}</span><h2 id="admin-heading">{tx('adminTitle')}</h2><p className="muted">{tx('adminDescription')}</p>
+    <form className="admin-form" onSubmit={saveAnime}><div className="form-grid"><label>{lang === 'ar' ? 'اسم العرض بالعربية' : 'Arabic title'}<input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} required={!draft.title_en} maxLength="180" /></label><label>{lang === 'ar' ? 'اسم العرض بالإنجليزية' : 'English title'}<input value={draft.title_en} onChange={(e) => setDraft({ ...draft, title_en: e.target.value })} required={!draft.title} maxLength="180" /></label><label>{tx('originalTitle')}<input value={draft.original_title} onChange={(e) => setDraft({ ...draft, original_title: e.target.value })} /></label><label>{tx('categories')}<input value={draft.genres} onChange={(e) => setDraft({ ...draft, genres: e.target.value })} placeholder={lang === 'ar' ? 'أكشن، مغامرة' : 'Action, Adventure'} /></label><label>{tx('releaseYear')}<input type="number" min="1900" max="2200" value={draft.year} onChange={(e) => setDraft({ ...draft, year: e.target.value })} /></label><label>{tx('episodeCount')}<input type="number" min="0" value={draft.episode_count} onChange={(e) => setDraft({ ...draft, episode_count: e.target.value })} /></label><label>{tx('status')}<select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}><option value="ongoing">{tx('ongoing')}</option><option value="completed">{tx('ended')}</option><option value="upcoming">{tx('upcoming')}</option></select></label><label className="wide">{lang === 'ar' ? 'النبذة بالعربية' : 'Arabic description'}<textarea value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} rows="3" /></label><label className="wide">{lang === 'ar' ? 'النبذة بالإنجليزية' : 'English description'}<textarea value={draft.description_en} onChange={(e) => setDraft({ ...draft, description_en: e.target.value })} rows="3" /></label><label className="wide">{tx('poster')}<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={(e) => setPoster(e.target.files?.[0] || null)} /></label><label className="check"><input type="checkbox" checked={draft.is_published} onChange={(e) => setDraft({ ...draft, is_published: e.target.checked })} /> {tx('publishTitle')}</label><label className="check"><input type="checkbox" checked={draft.featured} onChange={(e) => setDraft({ ...draft, featured: e.target.checked })} /> {tx('featureTitle')}</label></div><div className="button-row"><button className="primary-button" disabled={busy}>{busy ? (lang === 'ar' ? 'جارٍ الحفظ…' : 'Saving…') : editing ? tx('saveChanges') : tx('addAnime')}</button>{editing && <button type="button" className="secondary-button" onClick={reset}>{tx('cancel')}</button>}</div></form>
+    <div className="import-box"><div><strong>{tx('importTitle')}</strong><span>{tx('importHint')}</span></div><input type="file" accept=".csv,.json,text/csv,application/json" onChange={importFile} disabled={busy} /><button className="text-button" onClick={downloadTemplate} type="button">{tx('csvTemplate')}</button></div>
+    <div className="tmdb-import-box"><div><strong>{tx('tmdbImport')}</strong><span>{tx('tmdbImportHint')}</span></div><button className="secondary-button" type="button" onClick={syncTmdbCatalog} disabled={busy}>{busy ? tx('tmdbImportBusy') : tx('tmdbImport')}</button>{tmdbMessage && <small>{tmdbMessage}</small>}</div>
+    <details className="episode-admin"><summary>{tx('episodeAdmin')}</summary><form className="admin-form" onSubmit={saveEpisode}><div className="form-grid"><label className="wide">{tx('animeLibrary')}<input value={adminQuery} onChange={(e) => setAdminQuery(e.target.value)} placeholder={lang === 'ar' ? 'ابحث عن العنوان...' : 'Search titles...'} /><select value={episodeDraft.anime_id} onChange={(e) => setEpisodeDraft({ ...episodeDraft, anime_id: e.target.value })} required><option value="">{tx('selectAnime')}</option>{adminEpisodeOptions.map((item) => <option key={item.id} value={item.id}>{animeTitle(item, lang)}</option>)}</select></label><label>{tx('seasonNumber')}<input type="number" min="0" value={episodeDraft.season_number} onChange={(e) => setEpisodeDraft({ ...episodeDraft, season_number: e.target.value })} required /></label><label>{tx('episodeNumber')}<input type="number" min="1" value={episodeDraft.episode_number} onChange={(e) => setEpisodeDraft({ ...episodeDraft, episode_number: e.target.value })} required /></label><label className="wide">{tx('episodeTitle')}<input value={episodeDraft.title} onChange={(e) => setEpisodeDraft({ ...episodeDraft, title: e.target.value })} /></label><label className="wide">{tx('videoUrl')}<input type="url" value={episodeDraft.video_url} onChange={(e) => setEpisodeDraft({ ...episodeDraft, video_url: e.target.value })} placeholder="https://..." /></label><label className="check"><input type="checkbox" checked={episodeDraft.is_published} onChange={(e) => setEpisodeDraft({ ...episodeDraft, is_published: e.target.checked })} /> {tx('publishEpisode')}</label></div><button className="secondary-button" disabled={busy}>{tx('saveEpisode')}</button></form></details>
+    {adminError && <div className="form-error">{adminError}</div>}
+    <div className="admin-title-list"><strong>{tx('titleCount')} ({anime.length})</strong><input className="admin-search" value={adminQuery} onChange={(e) => setAdminQuery(e.target.value)} placeholder={lang === 'ar' ? 'ابحث في العناوين...' : 'Search titles...'} />{adminTitleRows.length ? adminTitleRows.map((item) => <div className="admin-row" key={item.id}><span>{animeTitle(item, lang)}<small>{item.is_published ? tx('published') : tx('draft')} · {item.year || '—'}</small></span><button onClick={() => edit(item)}>{tx('edit')}</button><button className="danger-button" onClick={() => deleteAnime(item)}>{tx('delete')}</button></div>) : <p className="muted">{tx('noAnime')}</p>}{matchingAnime.length > adminTitleRows.length && <small className="muted">{lang === 'ar' ? `نعرض أول 100 نتيجة من ${matchingAnime.length}.` : `Showing the first 100 of ${matchingAnime.length} matches.`}</small>}</div>
+  </section></div>;
+}
+
+function SetupScreen({ lang, onLanguageChange }) {
+  const tx = (key) => t(lang, key);
+  return <main className="setup-screen"><div className="setup-card"><div className="setup-language"><select className="language-select" aria-label={lang === 'ar' ? 'لغة الموقع' : 'Site language'} value={lang} onChange={(event) => onLanguageChange(event.target.value)}><option value="ar">العربية</option><option value="en">English</option></select></div><a className="brand" href="#setup"><span className="brand-mark">✦</span><span>{lang === 'ar' ? 'سِنباي' : 'Senpai'}<span className="pink">.</span></span></a><span className="eyebrow">{tx('setupTag')}</span><h1>{tx('setupTitle')}</h1><p>{tx('setupBody')}</p><ol><li>{tx('setupStep1')}</li><li>{tx('setupStep2')}</li><li>{tx('setupStep3')}</li><li>{tx('setupStep4')}</li></ol><pre>VITE_SUPABASE_URL=https://…supabase.co<br />VITE_SUPABASE_PUBLISHABLE_KEY=…</pre><p className="setup-small">{tx('secretHint')}</p></div></main>;
+}
+
+createRoot(document.getElementById('root')).render(<App />);
