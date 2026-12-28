@@ -198,6 +198,14 @@ html[dir="ltr"] .hero {
 .account-language-row small,
 .account-action-row small { color: #8d8e99; font-size: 9px; line-height: 1.6; }
 .account-language-row select { height: 34px; padding: 0 9px; border: 1px solid #373842; border-radius: 8px; background: #111218; color: #f3f1f5; font-size: 10px; }
+.privacy-controls { display: grid; gap: 4px; margin-top: 12px; padding: 10px; border: 1px solid #2e2f38; border-radius: 11px; background: #15161c; }
+.privacy-heading { display: grid; gap: 4px; padding: 2px 0 5px; }
+.privacy-heading strong,.privacy-toggle strong { color: #e7e5eb; font-size: 10px; }
+.privacy-heading small,.privacy-toggle small { display: block; margin-top: 3px; color: #898a95; font-size: 9px; line-height: 1.6; }
+.privacy-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 9px 0; border-top: 1px solid #282932; cursor: pointer; }
+.privacy-toggle > span { min-width: 0; }
+.privacy-toggle input { flex: 0 0 auto; width: 17px; height: 17px; accent-color: #ff668a; }
+.privacy-toggle input:disabled { opacity: .5; }
 .account-action-row { cursor: pointer; }
 .account-action-row:hover strong { color: #ffabc0; }
 .account-action-arrow { flex: 0 0 auto; color: #ff91a8; font-size: 16px; }
@@ -210,6 +218,10 @@ html[dir="ltr"] .hero {
 .account-title-list { display: grid; gap: 7px; margin-top: 14px; }
 .account-title-row { gap: 11px; width: 100%; min-width: 0; padding: 9px; border: 1px solid #292a33; border-radius: 12px; background: #15161c; color: inherit; text-align: start; cursor: pointer; transition: border-color .18s, background .18s; }
 .account-title-row:hover { border-color: #60404b; background: #1b191f; }
+.account-title-open { display: flex; align-items: center; gap: 11px; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: start; cursor: pointer; }
+.account-title-status,.anime-status-select { max-width: 130px; min-width: 88px; height: 31px; padding: 0 7px; border: 1px solid #373842; border-radius: 8px; background: #111218; color: #d8d6de; font-size: 9px; }
+.account-title-status { flex: 0 0 auto; }
+.anime-status-select { display: block; width: min(100%, 145px); margin-top: 6px; }
 .account-title-poster { flex: 0 0 42px; width: 42px; height: 54px; border: 1px solid #ffffff12; border-radius: 7px; background: linear-gradient(145deg, #32243b, #59415d); background-position: center; background-size: cover; }
 .account-title-copy { display: grid; flex: 1; min-width: 0; gap: 4px; }
 .account-title-copy strong,
@@ -241,6 +253,9 @@ html[dir="ltr"] .hero {
   .account-profile-banner { align-items: flex-start; flex-direction: column; padding: 16px; }
   .account-banner-actions { width: 100%; }
   .account-banner-actions button { flex: 1; }
+  .account-title-row { flex-wrap: wrap; }
+  .account-title-open { flex-basis: 100%; }
+  .account-title-status { width: 100%; max-width: none; }
   .account-stat-grid { gap: 7px; }
   .account-stat-card { align-items: flex-start; flex-direction: column; gap: 8px; padding: 11px; }
   .account-stat-icon { width: 32px; height: 32px; flex-basis: 32px; border-radius: 10px; font-size: 16px; }

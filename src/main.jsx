@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { isSupabaseConfigured, supabase } from './supabase.js';
 import { animeDescription, animeTitle, genreLabel, t } from './i18n.js';
 import AccountPage from './AccountPage.jsx';
-import { CommunityPage, PublicProfilePage, communityRankKey } from './SocialPages.jsx';
+import { CommunityPage, PublicProfilePage, NotificationsPanel, communityRankKey } from './SocialPages.jsx';
 import './style.css';
 import './account.css';
 import './social.css';
@@ -42,6 +42,16 @@ function youtubeEmbedUrl(value) {
     return /^[a-zA-Z0-9_-]{11}$/.test(id) ? `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0` : '';
   } catch {
     return '';
+  }
+}
+
+function isSupportedVideoUrl(value) {
+  if (youtubeEmbedUrl(value)) return true;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && /\.mp4$/i.test(url.pathname);
+  } catch {
+    return false;
   }
 }
 
@@ -104,7 +114,11 @@ function App() {
   const [profile, setProfile] = useState(null);
   const [anime, setAnime] = useState([]);
   const [watchlist, setWatchlist] = useState([]);
+  const [watchlistStatuses, setWatchlistStatuses] = useState({});
   const [followUpdates, setFollowUpdates] = useState([]);
+  const [communityActivity, setCommunityActivity] = useState([]);
+  const [publicSharedWatchlist, setPublicSharedWatchlist] = useState([]);
+  const [publicProfileActivity, setPublicProfileActivity] = useState([]);
   const [people, setPeople] = useState([]);
   const [followingPeople, setFollowingPeople] = useState([]);
   const [peopleLoading, setPeopleLoading] = useState(false);
@@ -113,8 +127,14 @@ function App() {
   const [publicProfile, setPublicProfile] = useState(null);
   const [socialBusyId, setSocialBusyId] = useState('');
   const [mySocialProfile, setMySocialProfile] = useState(null);
+  const [myFollowersCount, setMyFollowersCount] = useState(0);
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [yearFilter, setYearFilter] = useState('');
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationSeenIds, setNotificationSeenIds] = useState([]);
   const [progress, setProgress] = useState([]);
   const [ratings, setRatings] = useState([]);
+  const [myRatings, setMyRatings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -184,26 +204,24 @@ function App() {
       }
       setAnime(titles);
 
-      const allRatings = [];
-      for (let from = 0; ; from += 1000) {
-        const { data: batch, error: ratingsError } = await supabase.from('ratings').select('user_id,anime_id,score').order('updated_at', { ascending: false }).range(from, from + 999);
-        if (ratingsError) throw ratingsError;
-        allRatings.push(...(batch || []));
-        if (!batch || batch.length < 1000) break;
-      }
-      setRatings(allRatings);
+      const { data: ratingSummary, error: ratingsError } = await supabase.from('anime_rating_summary').select('anime_id,average_score,rating_count');
+      if (ratingsError) throw ratingsError;
+      setRatings(ratingSummary || []);
 
       if (user) {
-        const [listResult, progressResult] = await Promise.all([
-          supabase.from('watchlist').select('anime_id').eq('user_id', user.id),
+        const [listResult, progressResult, myRatingsResult] = await Promise.all([
+          supabase.from('watchlist').select('anime_id,status').eq('user_id', user.id),
           supabase.from('watch_progress').select('*').eq('user_id', user.id).order('updated_at', { ascending: false }),
+          supabase.from('ratings').select('user_id,anime_id,score').eq('user_id', user.id),
         ]);
-        if (listResult.error || progressResult.error) throw listResult.error || progressResult.error;
+        if (listResult.error || progressResult.error || myRatingsResult.error) throw listResult.error || progressResult.error || myRatingsResult.error;
         const followedIds = (listResult.data || []).map((item) => item.anime_id);
         setWatchlist(followedIds);
+        setWatchlistStatuses(Object.fromEntries((listResult.data || []).map((item) => [item.anime_id, item.status || 'planned'])));
         setProgress(progressResult.data || []);
+        setMyRatings(myRatingsResult.data || []);
         if (!followedIds.length) setFollowUpdates([]);
-      } else { setWatchlist([]); setProgress([]); setFollowUpdates([]); }
+      } else { setWatchlist([]); setWatchlistStatuses({}); setProgress([]); setMyRatings([]); setFollowUpdates([]); }
     } catch (cause) {
       setError(`${tx('loadError')}: ${cause.message}`);
     } finally {
@@ -225,7 +243,7 @@ function App() {
   useEffect(() => {
     if (!supabase) return;
     if (!user) { setProfile(null); return; }
-    supabase.from('profiles').select('id,display_name,avatar_url,role').eq('id', user.id).maybeSingle()
+    supabase.from('profiles').select('id,display_name,avatar_url,role,is_profile_public,share_watchlist,share_activity,share_ratings').eq('id', user.id).maybeSingle()
       .then(({ data, error: profileError }) => { if (profileError) setError(`${tx('loadError')}: ${profileError.message}`); setProfile(data); });
   }, [user, lang]);
 
@@ -237,6 +255,18 @@ function App() {
         if (!alive) return;
         if (socialError) setError(`${tx('loadError')}: ${socialError.message}`);
         setMySocialProfile(data || null);
+      });
+    return () => { alive = false; };
+  }, [user, lang]);
+
+  useEffect(() => {
+    if (!supabase || !user) { setMyFollowersCount(0); return undefined; }
+    let alive = true;
+    supabase.from('user_follows').select('follower_id', { count: 'exact', head: true }).eq('following_id', user.id)
+      .then(({ count, error: countError }) => {
+        if (!alive) return;
+        if (countError) setError(`${tx('loadError')}: ${countError.message}`);
+        setMyFollowersCount(count || 0);
       });
     return () => { alive = false; };
   }, [user, lang]);
@@ -257,23 +287,38 @@ function App() {
           if (!profileTargetId) { if (alive) setPublicProfile(null); return; }
           directoryQuery = directoryQuery.eq('id', profileTargetId).limit(1);
         }
-        const [directoryResult, followsResult] = await Promise.all([
+        let activityQuery = supabase.from('public_community_activity').select('*');
+        if (page === 'profile' && profileTargetId) activityQuery = activityQuery.eq('user_id', profileTargetId);
+        activityQuery = activityQuery.order('created_at', { ascending: false }).limit(100);
+        const sharedListQuery = page === 'profile' && profileTargetId
+          ? supabase.from('public_shared_watchlists').select('*').eq('user_id', profileTargetId)
+          : Promise.resolve({ data: [], error: null });
+        const [directoryResult, followsResult, activityResult, sharedListResult] = await Promise.all([
           directoryQuery,
           user ? supabase.from('user_follows').select('following_id').eq('follower_id', user.id) : Promise.resolve({ data: [], error: null }),
+          activityQuery,
+          sharedListQuery,
         ]);
         if (directoryResult.error) throw directoryResult.error;
         if (followsResult.error) throw followsResult.error;
+        if (activityResult.error) throw activityResult.error;
+        if (sharedListResult.error) throw sharedListResult.error;
         if (!alive) return;
         let rows = directoryResult.data || [];
         const followedIds = (followsResult.data || []).map((row) => row.following_id);
         if (page === 'community' && followedIds.length) {
-          const followedProfiles = await supabase.from('public_profile_directory').select('*').in('id', followedIds);
+          let followedQuery = supabase.from('public_profile_directory').select('*').in('id', followedIds);
+          if (peopleQuery.trim()) followedQuery = followedQuery.ilike('display_name', `%${peopleQuery.trim()}%`);
+          const followedProfiles = await followedQuery;
           if (followedProfiles.error) throw followedProfiles.error;
           rows = [...new Map([...rows, ...(followedProfiles.data || [])].map((row) => [row.id, row])).values()];
         }
         if (page === 'community') setPeople(rows);
         else setPublicProfile(rows[0] || null);
         setFollowingPeople(followedIds);
+        if (page === 'community') setCommunityActivity(activityResult.data || []);
+        else setPublicProfileActivity(activityResult.data || []);
+        setPublicSharedWatchlist(sharedListResult.data || []);
       } catch (cause) {
         if (alive) setError(`${tx('loadError')}: ${cause.message}`);
       } finally {
@@ -285,7 +330,7 @@ function App() {
   }, [page, profileTargetId, peopleQuery, user, lang]);
 
   useEffect(() => {
-    if (!supabase || !user || page !== 'account' || !watchlist.length) {
+    if (!supabase || !user || !watchlist.length) {
       if (!user || !watchlist.length) setFollowUpdates([]);
       return undefined;
     }
@@ -298,7 +343,7 @@ function App() {
         if (!followedIds.length) { if (alive) setFollowUpdates([]); return; }
         const { data: latestEpisodes, error: updatesError } = await supabase.from('episodes')
           .select('id,anime_id,season_number,episode_number,title_ar,title_en,air_date')
-          .in('anime_id', followedIds).not('air_date', 'is', null).order('air_date', { ascending: false }).limit(100);
+          .in('anime_id', followedIds).not('air_date', 'is', null).lte('air_date', new Date().toISOString().slice(0, 10)).order('air_date', { ascending: false }).limit(100);
         if (updatesError) throw updatesError;
         const followedAt = new Map((followedRows || []).map((item) => [item.anime_id, String(item.created_at || '').slice(0, 10)]));
         if (alive) setFollowUpdates((latestEpisodes || []).filter((episode) => episode.air_date >= (followedAt.get(episode.anime_id) || '')).slice(0, 8));
@@ -308,26 +353,50 @@ function App() {
     }
     loadFollowUpdates();
     return () => { alive = false; };
-  }, [page, user, watchlist, lang]);
+  }, [user, watchlist, lang]);
+
+  useEffect(() => {
+    try {
+      setNotificationSeenIds(user ? JSON.parse(localStorage.getItem(`senpai-notifications-seen-ids:${user.id}`) || '[]') : []);
+    } catch {
+      setNotificationSeenIds([]);
+    }
+    setNotificationsOpen(false);
+  }, [user]);
 
   useEffect(() => { loadData(); }, [loadData]);
-  useEffect(() => { setVisibleCount(48); }, [query, genre, page, sort, lang]);
+  useEffect(() => { setVisibleCount(48); }, [query, genre, page, sort, statusFilter, yearFilter, lang]);
 
   const genres = useMemo(() => [tx('all'), ...new Set(anime.flatMap((item) => item.genres || []).map((item) => genreLabel(item, lang)))], [anime, lang]);
   const visibleAnime = useMemo(() => {
     let result = anime.filter((item) => {
       const itemGenres = (item.genres || []).map((value) => genreLabel(value, lang));
-      return (genre === tx('all') || itemGenres.includes(genre)) && `${animeTitle(item, lang)} ${item.title || ''} ${item.title_en || ''} ${item.title_ar || ''} ${item.original_title || ''} ${itemGenres.join(' ')}`.toLowerCase().includes(query.toLowerCase());
+      const matchesText = `${animeTitle(item, lang)} ${item.title || ''} ${item.title_en || ''} ${item.title_ar || ''} ${item.original_title || ''} ${itemGenres.join(' ')}`.toLowerCase().includes(query.toLowerCase());
+      const matchesStatus = statusFilter === 'all' || (page === 'list' ? watchlistStatuses[item.id] === statusFilter : item.status === statusFilter);
+      const matchesYear = !yearFilter || Number(item.year) === Number(yearFilter);
+      return (genre === tx('all') || itemGenres.includes(genre)) && matchesText && matchesStatus && matchesYear;
     });
     if (page === 'list') result = result.filter((item) => watchlist.includes(item.id));
     if (sort === 'year') result = [...result].sort((a, b) => (b.year || 0) - (a.year || 0));
     else result = [...result].sort((a, b) => Number(b.featured) - Number(a.featured) || new Date(b.created_at) - new Date(a.created_at));
     return result;
-  }, [anime, genre, query, page, sort, watchlist, lang]);
+  }, [anime, genre, query, page, sort, watchlist, watchlistStatuses, statusFilter, yearFilter, lang]);
   const featured = anime.find((item) => item.featured) || anime[0];
   const savedAnime = useMemo(() => anime.filter((item) => watchlist.includes(item.id)), [anime, watchlist]);
   const progressItems = useMemo(() => progress.map((entry) => ({ entry, item: anime.find((title) => title.id === entry.anime_id) })).filter((row) => row.item), [anime, progress]);
-  const ratingCount = useMemo(() => ratings.filter((rating) => rating.user_id === user?.id).length, [ratings, user]);
+  const ratingCount = myRatings.length;
+  const ownRankProfile = { ...mySocialProfile, followers_count: myFollowersCount, completed_count: profile?.share_watchlist ? Object.values(watchlistStatuses).filter((status) => status === 'completed').length : 0, ratings_count: profile?.share_ratings ? ratingCount : 0 };
+  const unreadNotifications = useMemo(() => user ? followUpdates.filter((episode) => !notificationSeenIds.includes(episode.id)).length : 0, [followUpdates, notificationSeenIds, user]);
+
+  function toggleNotifications() {
+    const opening = !notificationsOpen;
+    setNotificationsOpen(opening);
+    if (opening && user) {
+      const seenIds = [...new Set([...notificationSeenIds, ...followUpdates.map((episode) => episode.id)])];
+      localStorage.setItem(`senpai-notifications-seen-ids:${user.id}`, JSON.stringify(seenIds));
+      setNotificationSeenIds(seenIds);
+    }
+  }
 
   function openAccount() {
     navigateTo('account');
@@ -335,7 +404,7 @@ function App() {
   }
 
   function navigateTo(nextPage) {
-    setPage(nextPage); setProfileTargetId(null); setPublicProfile(null); setMobileMenu(false); setSearchOpen(false); setGenre(tx('all'));
+    setPage(nextPage); setProfileTargetId(null); setPublicProfile(null); setMobileMenu(false); setSearchOpen(false); setGenre(tx('all')); setStatusFilter('all'); setYearFilter(''); setNotificationsOpen(false);
     window.history.pushState(null, '', `#${nextPage}`);
   }
 
@@ -359,7 +428,7 @@ function App() {
     if (nextName.length < 2) { setError(tx('invalidName')); return false; }
     setProfileSaving(true); setError('');
     try {
-      const { data, error: profileError } = await supabase.from('profiles').update({ display_name: nextName }).eq('id', user.id).select('id,display_name,avatar_url,role').single();
+      const { data, error: profileError } = await supabase.from('profiles').update({ display_name: nextName }).eq('id', user.id).select('id,display_name,avatar_url,role,is_profile_public,share_watchlist,share_activity,share_ratings').single();
       if (profileError) throw profileError;
       setProfile(data);
       setMySocialProfile((current) => current ? { ...current, display_name: nextName } : current);
@@ -367,6 +436,24 @@ function App() {
       notify(tx('profileSaved')); return true;
     } catch (cause) {
       setError(`${tx('saveError')}: ${cause.message}`); return false;
+    } finally { setProfileSaving(false); }
+  }
+
+  async function savePrivacySetting(field, value) {
+    const allowedFields = ['is_profile_public', 'share_watchlist', 'share_activity', 'share_ratings'];
+    if (!user || !supabase || !allowedFields.includes(field)) return false;
+    setProfileSaving(true); setError('');
+    try {
+      const { data, error: profileError } = await supabase.from('profiles').update({ [field]: Boolean(value) }).eq('id', user.id)
+        .select('id,display_name,avatar_url,role,is_profile_public,share_watchlist,share_activity,share_ratings').single();
+      if (profileError) throw profileError;
+      setProfile(data);
+      setMySocialProfile((current) => current ? { ...current, [field]: Boolean(value) } : current);
+      notify(tx('privacySaved'));
+      return true;
+    } catch (cause) {
+      setError(`${tx('saveError')}: ${cause.message}`);
+      return false;
     } finally { setProfileSaving(false); }
   }
 
@@ -383,7 +470,7 @@ function App() {
       const { error: uploadError } = await bucket.upload(path, file, { upsert: false, contentType: file.type, cacheControl: '3600' });
       if (uploadError) throw uploadError;
       const avatarUrl = bucket.getPublicUrl(path).data.publicUrl;
-      const { data, error: profileError } = await supabase.from('profiles').update({ avatar_url: avatarUrl }).eq('id', user.id).select('id,display_name,avatar_url,role').single();
+      const { data, error: profileError } = await supabase.from('profiles').update({ avatar_url: avatarUrl }).eq('id', user.id).select('id,display_name,avatar_url,role,is_profile_public,share_watchlist,share_activity,share_ratings').single();
       if (profileError) { await bucket.remove([path]); throw profileError; }
       setProfile(data);
       setMySocialProfile((current) => current ? { ...current, avatar_url: avatarUrl } : current);
@@ -432,10 +519,26 @@ function App() {
     const exists = watchlist.includes(item.id);
     const result = exists
       ? await supabase.from('watchlist').delete().eq('user_id', user.id).eq('anime_id', item.id)
-      : await supabase.from('watchlist').insert({ user_id: user.id, anime_id: item.id });
+      : await supabase.from('watchlist').insert({ user_id: user.id, anime_id: item.id, status: 'planned' });
     if (result.error) { setError(result.error.message); return; }
     setWatchlist((current) => exists ? current.filter((id) => id !== item.id) : [...current, item.id]);
+    setWatchlistStatuses((current) => {
+      if (exists) { const next = { ...current }; delete next[item.id]; return next; }
+      return { ...current, [item.id]: 'planned' };
+    });
     notify(exists ? (lang === 'ar' ? 'أزلنا هذا الأنمي من متابعتك.' : 'You unfollowed this anime.') : (lang === 'ar' ? 'بدأت متابعة هذا الأنمي.' : 'You are now following this anime.'));
+  }
+
+  async function setAnimeWatchStatus(item, status) {
+    if (!user) { setAuthMode('signin'); setAuthEmail(''); setAuthOpen(true); return; }
+    const exists = watchlist.includes(item.id);
+    const result = exists
+      ? await supabase.from('watchlist').update({ status }).eq('user_id', user.id).eq('anime_id', item.id)
+      : await supabase.from('watchlist').insert({ user_id: user.id, anime_id: item.id, status });
+    if (result.error) { setError(result.error.message); return; }
+    if (!exists) setWatchlist((current) => [...current, item.id]);
+    setWatchlistStatuses((current) => ({ ...current, [item.id]: status }));
+    notify(tx('watchStatusSaved'));
   }
 
   async function togglePersonFollow(person) {
@@ -465,7 +568,13 @@ function App() {
     if (!user) { setAuthMode('signin'); setAuthOpen(true); return; }
     const { error: ratingError } = await supabase.from('ratings').upsert({ user_id: user.id, anime_id: item.id, score, updated_at: new Date().toISOString() }, { onConflict: 'user_id,anime_id' });
     if (ratingError) { setError(ratingError.message); return; }
-    setRatings((current) => [...current.filter((rating) => rating.anime_id !== item.id || rating.user_id !== user.id), { anime_id: item.id, score, user_id: user.id }]);
+    const previousRating = myRatings.find((rating) => rating.anime_id === item.id);
+    const oldSummary = ratings.find((rating) => rating.anime_id === item.id);
+    const oldCount = Number(oldSummary?.rating_count || 0);
+    const nextCount = oldCount + (previousRating ? 0 : 1);
+    const nextAverage = nextCount ? ((Number(oldSummary?.average_score || 0) * oldCount) - Number(previousRating?.score || 0) + score) / nextCount : score;
+    setRatings((current) => [...current.filter((rating) => rating.anime_id !== item.id), { anime_id: item.id, average_score: nextAverage, rating_count: nextCount }]);
+    setMyRatings((current) => [...current.filter((rating) => rating.anime_id !== item.id), { anime_id: item.id, score, user_id: user.id }]);
     notify(lang === 'ar' ? 'حُفظ تقييمك.' : 'Your rating was saved.');
   }
 
@@ -524,10 +633,12 @@ function App() {
             <input ref={searchInputRef} aria-label={tx('search')} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') { setSearchOpen(false); event.currentTarget.blur(); } }} placeholder={tx('search')} />
           </div>
           <select className="language-select" aria-label={lang === 'ar' ? 'لغة الموقع' : 'Site language'} value={lang} onChange={(event) => changeLanguage(event.target.value)}><option value="ar">العربية</option><option value="en">English</option></select>
+          <button className="notifications-button" type="button" aria-label={tx('notifications')} aria-expanded={notificationsOpen} disabled={!user} onClick={toggleNotifications}>🔔{unreadNotifications > 0 && <span>{unreadNotifications > 9 ? '9+' : unreadNotifications}</span>}</button>
           {profile?.role === 'admin' && <button className="admin-icon" title={tx('manage')} onClick={() => setAdminOpen(true)}>＋</button>}
           {user ? <div className="user-controls"><span className="user-name">{profile?.display_name || user.email}</span><button className="user-avatar" title={tx('accountNav')} aria-label={tx('accountNav')} onClick={openAccount}>{profile?.avatar_url ? <img src={profile.avatar_url} alt="" /> : (profile?.display_name || user.email || 'س').slice(0, 1)}</button></div> : <button className="login-button" onClick={() => { setAuthMode('signin'); setAuthEmail(''); setError(''); setAuthOpen(true); }}>{tx('login')}</button>}
         </div>
       </header>
+      {notificationsOpen && user && <NotificationsPanel updates={followUpdates} anime={anime} lang={lang} onOpenAnime={openTitle} onClose={() => setNotificationsOpen(false)} />}
       <div className="content-wrap">
         {error && <div className="alert" role="alert"><span>{error}</span><button onClick={() => setError('')}>{tx('close')}</button></div>}
         {page === 'home' && <section className={`hero ${featured ? 'hero-featured' : 'hero-welcome'}`} style={featured?.poster_path ? { '--hero-image': `url("${posterUrl(featured.poster_path)}")` } : undefined}>
@@ -539,13 +650,14 @@ function App() {
           </div>
           {!featured && <div className="hero-art" aria-hidden="true"><span className="hero-art-ring" /><span className="hero-art-spark">✦</span><span className="hero-art-word">SENPAI</span></div>}
         </section>}
-        {page === 'account' && <AccountPage user={user} profile={profile} savedAnime={savedAnime} progressItems={progressItems} followUpdates={followUpdates} ratingCount={ratingCount} lang={lang} rankLabel={tx(communityRankKey(mySocialProfile || {}))} onLanguageChange={changeLanguage} onSaveProfile={saveProfileName} onUploadAvatar={uploadProfileAvatar} onOpenAnime={openTitle} onShowWatchlist={() => navigateTo('list')} onOpenPublicProfile={() => user && openPublicProfile(user.id)} onRequestPasswordReset={() => { setAuthMode('reset'); setAuthEmail(user?.email || ''); setError(''); setAuthOpen(true); }} onSignIn={() => { setAuthMode('signin'); setAuthEmail(''); setError(''); setAuthOpen(true); }} onSignOut={signOut} profileSaving={profileSaving} avatarUploading={avatarUploading} />}
-        {page === 'community' && <CommunityPage profiles={people} followingIds={followingPeople} busyId={socialBusyId} loading={peopleLoading} query={peopleQuery} lang={lang} user={user} onQueryChange={setPeopleQuery} onFollow={togglePersonFollow} onOpenProfile={openPublicProfile} onSignIn={() => { setAuthMode('signin'); setAuthEmail(''); setError(''); setAuthOpen(true); }} />}
-        {page === 'profile' && <PublicProfilePage profile={publicProfile} ownProfileId={user?.id} followed={Boolean(publicProfile && followingPeople.includes(publicProfile.id))} busy={socialBusyId === publicProfile?.id} loading={peopleLoading} lang={lang} onFollow={togglePersonFollow} onBack={() => navigateTo('community')} />}
+        {page === 'account' && <AccountPage user={user} profile={profile} savedAnime={savedAnime} watchlistStatuses={watchlistStatuses} onSetAnimeStatus={setAnimeWatchStatus} progressItems={progressItems} followUpdates={followUpdates} ratingCount={ratingCount} lang={lang} rankLabel={tx(communityRankKey(ownRankProfile))} onLanguageChange={changeLanguage} onSaveProfile={saveProfileName} onSavePrivacy={savePrivacySetting} onUploadAvatar={uploadProfileAvatar} onOpenAnime={openTitle} onShowWatchlist={() => navigateTo('list')} onOpenPublicProfile={() => user && openPublicProfile(user.id)} onRequestPasswordReset={() => { setAuthMode('reset'); setAuthEmail(user?.email || ''); setError(''); setAuthOpen(true); }} onSignIn={() => { setAuthMode('signin'); setAuthEmail(''); setError(''); setAuthOpen(true); }} onSignOut={signOut} profileSaving={profileSaving} avatarUploading={avatarUploading} />}
+        {page === 'community' && <CommunityPage profiles={people} followingIds={followingPeople} activity={communityActivity} busyId={socialBusyId} loading={peopleLoading} query={peopleQuery} lang={lang} user={user} anime={anime} onQueryChange={setPeopleQuery} onFollow={togglePersonFollow} onOpenProfile={openPublicProfile} onOpenAnime={openTitle} onSignIn={() => { setAuthMode('signin'); setAuthEmail(''); setError(''); setAuthOpen(true); }} />}
+        {page === 'profile' && <PublicProfilePage profile={publicProfile} sharedWatchlist={publicSharedWatchlist} activity={publicProfileActivity} anime={anime} ownProfileId={user?.id} followed={Boolean(publicProfile && followingPeople.includes(publicProfile.id))} busy={socialBusyId === publicProfile?.id} loading={peopleLoading} lang={lang} onFollow={togglePersonFollow} onOpenProfile={openPublicProfile} onOpenAnime={openTitle} onBack={() => navigateTo('community')} />}
         {(page === 'home' || page === 'list') && <>
           <div className="genre-chips"><button className={genre === tx('all') ? 'on' : ''} onClick={() => setGenre(tx('all'))}>{tx('all')}</button>{genres.slice(1).map((item) => <button key={item} className={genre === item ? 'on' : ''} onClick={() => setGenre(item)}>{item}</button>)}</div>
           <section className="section-block" id="library-section"><div className="section-header"><div><span className="eyebrow">{page === 'list' ? tx('account') : tx('discover')}</span><h2>{page === 'list' ? tx('watchlist') : tx('animeLibrary')}</h2></div><label className="sort-select">{tx('sort')}<select value={sort} onChange={(event) => setSort(event.target.value)}><option value="newest">{tx('newest')}</option><option value="year">{tx('releaseYear')}</option></select></label></div>
-            {page === 'list' && !user ? <div className="empty-state account-list-gate"><p>{tx('accountSignInBody')}</p><button className="primary-button" onClick={() => { setAuthMode('signin'); setAuthEmail(''); setAuthOpen(true); }}>{tx('signin')}</button></div> : loading ? <div className="empty-state">{tx('loadingLibrary')}</div> : visibleAnime.length ? <><div className="anime-grid">{visibleAnime.slice(0, visibleCount).map((item) => <AnimeCard key={item.id} item={item} ratings={ratings} onOpen={openTitle} onSave={toggleWatchlist} saved={watchlist.includes(item.id)} lang={lang} />)}</div>{visibleAnime.length > visibleCount && <div className="load-more-wrap"><button className="secondary-button" onClick={() => setVisibleCount((count) => count + 48)}>{tx('loadMore')}</button></div>}</> : <div className="empty-state">{query ? tx('noSearchResults') : page === 'list' ? tx('emptyList') : tx('emptyCatalog')}</div>}
+            <div className="library-filters"><label>{tx('status')}<select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">{tx('all')}</option>{page === 'list' ? <><option value="planned">{tx('statusPlanned')}</option><option value="watching">{tx('statusWatching')}</option><option value="completed">{tx('statusCompleted')}</option><option value="on_hold">{tx('statusOnHold')}</option><option value="dropped">{tx('statusDropped')}</option></> : <><option value="ongoing">{tx('ongoing')}</option><option value="completed">{tx('ended')}</option><option value="upcoming">{tx('upcoming')}</option></>}</select></label><label>{tx('releaseYear')}<input type="number" min="1900" max="2200" value={yearFilter} onChange={(event) => setYearFilter(event.target.value)} placeholder={tx('anyYear')} /></label></div>
+            {page === 'list' && !user ? <div className="empty-state account-list-gate"><p>{tx('accountSignInBody')}</p><button className="primary-button" onClick={() => { setAuthMode('signin'); setAuthEmail(''); setAuthOpen(true); }}>{tx('signin')}</button></div> : loading ? <div className="empty-state">{tx('loadingLibrary')}</div> : visibleAnime.length ? <><div className="anime-grid">{visibleAnime.slice(0, visibleCount).map((item) => <AnimeCard key={item.id} item={item} ratings={ratings} onOpen={openTitle} onSave={toggleWatchlist} saved={watchlist.includes(item.id)} status={watchlistStatuses[item.id]} onStatusChange={(nextStatus) => setAnimeWatchStatus(item, nextStatus)} lang={lang} />)}</div>{visibleAnime.length > visibleCount && <div className="load-more-wrap"><button className="secondary-button" onClick={() => setVisibleCount((count) => count + 48)}>{tx('loadMore')}</button></div>}</> : <div className="empty-state">{query ? tx('noSearchResults') : page === 'list' ? tx('emptyList') : tx('emptyCatalog')}</div>}
           </section>
         </>}
         {progress.length > 0 && page === 'home' && <section className="section-block"><div className="section-header"><div><span className="eyebrow">{tx('savedForYou')}</span><h2>{tx('continueWatching')}</h2></div></div><div className="progress-list">{progress.slice(0, 6).map((entry) => { const item = anime.find((title) => title.id === entry.anime_id); return item ? <button key={entry.anime_id} className="progress-card" onClick={() => openTitle(item)}><span className="progress-poster" style={{ backgroundImage: posterUrl(item.poster_path) ? `url("${posterUrl(item.poster_path)}")` : PALETTE[1] }} /><span><strong>{animeTitle(item, lang)}</strong><small>{tx('episode')} {entry.episode_number} · {lang === 'ar' ? 'عند' : 'at'} {Math.floor(entry.position_seconds / 60)} {tx('minute')}</small></span></button> : null; })}</div></section>}
@@ -555,7 +667,7 @@ function App() {
 
     {authOpen && <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthOpen(false); }}><section className="dialog auth-dialog" role="dialog" aria-modal="true" aria-labelledby="auth-heading"><button className="close-button" onClick={() => setAuthOpen(false)} aria-label={tx('close')}>×</button><span className="eyebrow">{tx('accountTitle')}</span><h2 id="auth-heading">{authMode === 'signup' ? tx('signup') : authMode === 'reset' ? tx('reset') : authMode === 'update' ? tx('newPasswordTitle') : tx('signin')}</h2><p>{tx('authDescription')}</p><form onSubmit={submitAuth} className="stack-form">{authMode === 'signup' && <label>{tx('name')}<input name="displayName" autoComplete="name" required minLength="2" /></label>}{authMode !== 'update' && <label>{tx('email')}<input name="email" type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} required /></label>}{authMode !== 'reset' && <label>{authMode === 'update' ? tx('passwordNew') : tx('password')}<input name="password" type="password" autoComplete={authMode === 'signup' || authMode === 'update' ? 'new-password' : 'current-password'} required={authMode !== 'reset'} minLength="8" /></label>}<button className="primary-button" type="submit">{authMode === 'signup' ? tx('submitSignup') : authMode === 'reset' ? tx('submitReset') : authMode === 'update' ? tx('submitPassword') : tx('submitSignin')}</button></form>{authMode === 'signin' && <div className="switch-auth"><button onClick={() => setAuthMode('reset')}>{tx('forgotPassword')}</button></div>}{authMode !== 'reset' && authMode !== 'update' && <div className="switch-auth">{authMode === 'signup' ? tx('haveAccount') : tx('newUser')} <button onClick={() => setAuthMode(authMode === 'signup' ? 'signin' : 'signup')}>{authMode === 'signup' ? tx('signin') : tx('createAccount')}</button></div>}{error && <p className="form-error">{error}</p>}</section></div>}
 
-    {selected && !playerEpisode && <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}><section className="dialog detail-dialog" role="dialog" aria-modal="true" aria-labelledby="detail-heading"><button className="close-button" onClick={() => setSelected(null)} aria-label={tx('close')}>×</button><div className="detail-layout"><div className="detail-poster" style={{ backgroundImage: posterUrl(selected.poster_path) ? `url("${posterUrl(selected.poster_path)}")` : PALETTE[0] }} /><div><span className="eyebrow">{(selected.genres || []).map((item) => genreLabel(item, lang)).join(' · ')}</span><h2 id="detail-heading">{animeTitle(selected, lang)}</h2>{selected.original_title && <div className="muted">{selected.original_title}</div>}<p>{animeDescription(selected, lang) || tx('noSynopsis')}</p><div className="detail-meta">{selected.year || '—'} · {selected.episode_count || 0} {tx('episode')} · {selected.status === 'completed' ? tx('ended') : selected.status === 'upcoming' ? tx('upcoming') : tx('ongoing')}</div><div className="detail-actions"><button className="secondary-button" onClick={() => toggleWatchlist(selected)}>{watchlist.includes(selected.id) ? tx('inWatchlist') : tx('addWatchlist')}</button><div className="stars" aria-label={lang === 'ar' ? 'تقييم من خمس نجوم' : 'Five star rating'}>{[1,2,3,4,5].map((score) => <button key={score} className={ratings.find((rating) => rating.user_id === user?.id && rating.anime_id === selected.id)?.score >= score ? 'star on' : 'star'} onClick={() => rateAnime(selected, score)} aria-label={`${score} / 5`}>★</button>)}</div></div></div></div>
+        {selected && !playerEpisode && <div className="overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}><section className="dialog detail-dialog" role="dialog" aria-modal="true" aria-labelledby="detail-heading"><button className="close-button" onClick={() => setSelected(null)} aria-label={tx('close')}>×</button><div className="detail-layout"><div className="detail-poster" style={{ backgroundImage: posterUrl(selected.poster_path) ? `url("${posterUrl(selected.poster_path)}")` : PALETTE[0] }} /><div><span className="eyebrow">{(selected.genres || []).map((item) => genreLabel(item, lang)).join(' · ')}</span><h2 id="detail-heading">{animeTitle(selected, lang)}</h2>{selected.original_title && <div className="muted">{selected.original_title}</div>}<p>{animeDescription(selected, lang) || tx('noSynopsis')}</p><div className="detail-meta">{selected.year || '—'} · {selected.episode_count || 0} {tx('episode')} · {selected.status === 'completed' ? tx('ended') : selected.status === 'upcoming' ? tx('upcoming') : tx('ongoing')}</div><div className="detail-actions"><button className="secondary-button" onClick={() => toggleWatchlist(selected)}>{watchlist.includes(selected.id) ? tx('inWatchlist') : tx('addWatchlist')}</button><div className="stars" aria-label={lang === 'ar' ? 'تقييم من خمس نجوم' : 'Five star rating'}>{[1,2,3,4,5].map((score) => <button key={score} className={myRatings.find((rating) => rating.anime_id === selected.id)?.score >= score ? 'star on' : 'star'} onClick={() => rateAnime(selected, score)} aria-label={`${score} / 5`}>★</button>)}</div></div></div></div>
           <div className="episodes-heading"><h3>{lang === 'ar' ? 'الحلقات' : 'Episodes'}</h3>{episodesLoading ? <span className="muted">{tx('syncingEpisodes')}</span> : episodes.length === 0 && <span className="muted">{tx('noEpisodes')}</span>}</div><div className="episode-grid">{episodes.map((episode) => <button key={episode.id} className="episode-button" disabled={!episode.video_url} onClick={() => { setPlayerEpisode(episode); progressSavedAt.current = 0; }}>{episode.season_number > 0 ? `${tx('season')} ${episode.season_number} · ` : ''}{tx('episodeWord')} {episode.episode_number}{(lang === 'ar' ? episode.title_ar || episode.title : episode.title_en || episode.title) ? ` — ${lang === 'ar' ? episode.title_ar || episode.title : episode.title_en || episode.title}` : ''}{episode.air_date ? ` · ${episode.air_date}` : ''}</button>)}</div>
         </section></div>}
 
@@ -566,13 +678,13 @@ function App() {
   </div>;
 }
 
-function AnimeCard({ item, ratings, saved, onOpen, onSave, lang }) {
-  const scores = ratings.filter((rating) => rating.anime_id === item.id).map((rating) => rating.score);
-  const average = scores.length ? (scores.reduce((sum, score) => sum + score, 0) / scores.length).toFixed(1) : null;
+function AnimeCard({ item, ratings, saved, status, onOpen, onSave, onStatusChange, lang }) {
+  const summary = ratings.find((rating) => rating.anime_id === item.id);
+  const average = Number(summary?.rating_count || 0) ? Number(summary.average_score).toFixed(1) : null;
   const poster = posterUrl(item.poster_path);
   const title = animeTitle(item, lang);
-  const status = item.status === 'completed' ? t(lang, 'ended') : item.status === 'upcoming' ? t(lang, 'upcoming') : t(lang, 'ongoing');
-  return <article className="anime-card"><button className="poster-button" onClick={() => onOpen(item)} aria-label={`${lang === 'ar' ? 'تفاصيل' : 'Details'} ${title}`}><div className="poster" style={{ backgroundImage: poster ? `url("${poster}")` : PALETTE[(title.length + (item.year || 0)) % PALETTE.length] }}><span className="poster-label">{status}</span>{average && <span className="poster-rating">★ {average}</span>}<span className="poster-title">{title}</span></div></button><div className="card-details"><button className="card-title" onClick={() => onOpen(item)}>{title}</button><button className={`save-small ${saved ? 'saved' : ''}`} onClick={() => onSave(item)} aria-label={t(lang, saved ? 'unfollowTitle' : 'followTitle')}>{saved ? '♥' : '♡'}</button><small>{item.genres?.slice(0, 2).map((itemGenre) => genreLabel(itemGenre, lang)).join(' · ') || (lang === 'ar' ? 'أنمي' : 'Anime')} · {item.year || '—'}</small></div></article>;
+  const airingLabel = item.status === 'completed' ? t(lang, 'ended') : item.status === 'upcoming' ? t(lang, 'upcoming') : t(lang, 'ongoing');
+  return <article className="anime-card"><button className="poster-button" onClick={() => onOpen(item)} aria-label={`${lang === 'ar' ? 'تفاصيل' : 'Details'} ${title}`}><div className="poster" style={{ backgroundImage: poster ? `url("${poster}")` : PALETTE[(title.length + (item.year || 0)) % PALETTE.length] }}><span className="poster-label">{airingLabel}</span>{average && <span className="poster-rating">★ {average}</span>}<span className="poster-title">{title}</span></div></button><div className="card-details"><button className="card-title" onClick={() => onOpen(item)}>{title}</button><button className={`save-small ${saved ? 'saved' : ''}`} onClick={() => onSave(item)} aria-label={t(lang, saved ? 'unfollowTitle' : 'followTitle')}>{saved ? '♥' : '♡'}</button><small>{item.genres?.slice(0, 2).map((itemGenre) => genreLabel(itemGenre, lang)).join(' · ') || (lang === 'ar' ? 'أنمي' : 'Anime')} · {item.year || '—'}</small>{saved && <select className="anime-status-select" value={status || 'planned'} aria-label={`${t(lang, 'status')} ${title}`} onChange={(event) => onStatusChange(event.target.value)}><option value="planned">{t(lang, 'statusPlanned')}</option><option value="watching">{t(lang, 'statusWatching')}</option><option value="completed">{t(lang, 'statusCompleted')}</option><option value="on_hold">{t(lang, 'statusOnHold')}</option><option value="dropped">{t(lang, 'statusDropped')}</option></select>}</div></article>;
 }
 
 function AdminPanel({ anime, onClose, onRefresh, notify, lang }) {
@@ -584,10 +696,17 @@ function AdminPanel({ anime, onClose, onRefresh, notify, lang }) {
   const [adminError, setAdminError] = useState('');
   const [tmdbMessage, setTmdbMessage] = useState('');
   const [adminQuery, setAdminQuery] = useState('');
+  const [selectedTitleIds, setSelectedTitleIds] = useState([]);
   const [episodeDraft, setEpisodeDraft] = useState({ anime_id: '', season_number: 1, episode_number: 1, title: '', video_url: '', is_published: false });
   const matchingAnime = anime.filter((item) => `${animeTitle(item, lang)} ${item.title || ''} ${item.title_en || ''} ${item.original_title || ''}`.toLowerCase().includes(adminQuery.toLowerCase()));
   const adminTitleRows = matchingAnime.slice(0, 100);
   const adminEpisodeOptions = matchingAnime.slice(0, 500);
+
+  function toggleVisibleSelection() {
+    const visibleIds = adminTitleRows.map((item) => item.id);
+    const allVisibleSelected = visibleIds.length && visibleIds.every((id) => selectedTitleIds.includes(id));
+    setSelectedTitleIds((current) => allVisibleSelected ? current.filter((id) => !visibleIds.includes(id)) : [...new Set([...current, ...visibleIds])]);
+  }
 
   function edit(item) { setEditing(item.id); setPoster(null); setDraft({ title: item.title_ar || item.title || '', title_en: item.title_en || '', original_title: item.original_title || '', description: item.description_ar || item.description || '', description_en: item.description_en || '', year: item.year || '', genres: (item.genres || []).join(', '), episode_count: item.episode_count || '', status: item.status || 'ongoing', is_published: item.is_published, featured: item.featured }); }
   function reset() { setEditing(null); setPoster(null); setDraft({ title: '', title_en: '', original_title: '', description: '', description_en: '', year: '', genres: '', episode_count: '', status: 'ongoing', is_published: true, featured: false }); }
@@ -618,9 +737,28 @@ function AdminPanel({ anime, onClose, onRefresh, notify, lang }) {
     if (deleteError) setAdminError(deleteError.message); else { notify(lang === 'ar' ? 'تم حذف العنوان.' : 'Title deleted.'); await onRefresh(); }
   }
 
+  async function bulkUpdateTitles(action) {
+    const ids = selectedTitleIds.filter((id) => matchingAnime.some((item) => item.id === id));
+    if (!ids.length) return;
+    if (action === 'delete' && !window.confirm(lang === 'ar' ? `حذف ${ids.length} عنوانًا وحلقاتها؟` : `Delete ${ids.length} titles and their episodes?`)) return;
+    setBusy(true); setAdminError('');
+    const result = action === 'delete'
+      ? await supabase.from('anime').delete().in('id', ids)
+      : await supabase.from('anime').update({ is_published: action === 'publish' }).in('id', ids);
+    if (result.error) setAdminError(result.error.message);
+    else {
+      setSelectedTitleIds([]);
+      notify(tx('bulkDone'));
+      await onRefresh();
+    }
+    setBusy(false);
+  }
+
   async function saveEpisode(event) {
     event.preventDefault(); setBusy(true); setAdminError('');
-    const { error: episodeError } = await supabase.from('episodes').upsert({ ...episodeDraft, season_number: Number(episodeDraft.season_number), episode_number: Number(episodeDraft.episode_number), title: episodeDraft.title.trim(), video_url: episodeDraft.video_url.trim() || null }, { onConflict: 'anime_id,season_number,episode_number' });
+    const videoUrl = episodeDraft.video_url.trim();
+    if (videoUrl && !isSupportedVideoUrl(videoUrl)) { setAdminError(tx('invalidVideoLink')); setBusy(false); return; }
+    const { error: episodeError } = await supabase.from('episodes').upsert({ ...episodeDraft, season_number: Number(episodeDraft.season_number), episode_number: Number(episodeDraft.episode_number), title: episodeDraft.title.trim(), video_url: videoUrl || null }, { onConflict: 'anime_id,season_number,episode_number' });
     if (episodeError) setAdminError(episodeError.message); else { notify(lang === 'ar' ? 'تم حفظ بيانات الحلقة.' : 'Episode saved.'); setEpisodeDraft((current) => ({ ...current, title: '', video_url: '', episode_number: Number(current.episode_number) + 1 })); }
     setBusy(false);
   }
@@ -677,7 +815,9 @@ function AdminPanel({ anime, onClose, onRefresh, notify, lang }) {
     <div className="tmdb-import-box"><div><strong>{tx('tmdbImport')}</strong><span>{tx('tmdbImportHint')}</span></div><button className="secondary-button" type="button" onClick={syncTmdbCatalog} disabled={busy}>{busy ? tx('tmdbImportBusy') : tx('tmdbImport')}</button>{tmdbMessage && <small>{tmdbMessage}</small>}</div>
     <details className="episode-admin"><summary>{tx('episodeAdmin')}</summary><form className="admin-form" onSubmit={saveEpisode}><div className="form-grid"><label className="wide">{tx('animeLibrary')}<input value={adminQuery} onChange={(e) => setAdminQuery(e.target.value)} placeholder={lang === 'ar' ? 'ابحث عن العنوان...' : 'Search titles...'} /><select value={episodeDraft.anime_id} onChange={(e) => setEpisodeDraft({ ...episodeDraft, anime_id: e.target.value })} required><option value="">{tx('selectAnime')}</option>{adminEpisodeOptions.map((item) => <option key={item.id} value={item.id}>{animeTitle(item, lang)}</option>)}</select></label><label>{tx('seasonNumber')}<input type="number" min="0" value={episodeDraft.season_number} onChange={(e) => setEpisodeDraft({ ...episodeDraft, season_number: e.target.value })} required /></label><label>{tx('episodeNumber')}<input type="number" min="1" value={episodeDraft.episode_number} onChange={(e) => setEpisodeDraft({ ...episodeDraft, episode_number: e.target.value })} required /></label><label className="wide">{tx('episodeTitle')}<input value={episodeDraft.title} onChange={(e) => setEpisodeDraft({ ...episodeDraft, title: e.target.value })} /></label><label className="wide">{tx('licensedVideoUrl')}<input type="url" value={episodeDraft.video_url} onChange={(e) => setEpisodeDraft({ ...episodeDraft, video_url: e.target.value })} placeholder="https://youtu.be/... أو https://...mp4" /></label><label className="check"><input type="checkbox" checked={episodeDraft.is_published} onChange={(e) => setEpisodeDraft({ ...episodeDraft, is_published: e.target.checked })} /> {tx('publishEpisode')}</label></div><button className="secondary-button" disabled={busy}>{tx('saveEpisode')}</button></form></details>
     {adminError && <div className="form-error">{adminError}</div>}
-    <div className="admin-title-list"><strong>{tx('titleCount')} ({anime.length})</strong><input className="admin-search" value={adminQuery} onChange={(e) => setAdminQuery(e.target.value)} placeholder={lang === 'ar' ? 'ابحث في العناوين...' : 'Search titles...'} />{adminTitleRows.length ? adminTitleRows.map((item) => <div className="admin-row" key={item.id}><span>{animeTitle(item, lang)}<small>{item.is_published ? tx('published') : tx('draft')} · {item.year || '—'}</small></span><button onClick={() => edit(item)}>{tx('edit')}</button><button className="danger-button" onClick={() => deleteAnime(item)}>{tx('delete')}</button></div>) : <p className="muted">{tx('noAnime')}</p>}{matchingAnime.length > adminTitleRows.length && <small className="muted">{lang === 'ar' ? `نعرض أول 100 نتيجة من ${matchingAnime.length}.` : `Showing the first 100 of ${matchingAnime.length} matches.`}</small>}</div>
+    <div className="admin-title-list"><strong>{tx('titleCount')} ({anime.length})</strong><input className="admin-search" value={adminQuery} onChange={(e) => setAdminQuery(e.target.value)} placeholder={lang === 'ar' ? 'ابحث في العناوين...' : 'Search titles...'} />
+      <div className="bulk-toolbar"><span>{tx('bulkSelect')} · {selectedTitleIds.length}</span><button type="button" onClick={toggleVisibleSelection} disabled={!adminTitleRows.length || busy}>{tx('selectAll')}</button><button type="button" onClick={() => setSelectedTitleIds([])} disabled={!selectedTitleIds.length || busy}>{tx('clearSelection')}</button><button type="button" onClick={() => bulkUpdateTitles('publish')} disabled={!selectedTitleIds.length || busy}>{tx('publishSelected')}</button><button type="button" onClick={() => bulkUpdateTitles('unpublish')} disabled={!selectedTitleIds.length || busy}>{tx('unpublishSelected')}</button><button type="button" className="danger-button" onClick={() => bulkUpdateTitles('delete')} disabled={!selectedTitleIds.length || busy}>{tx('deleteSelected')}</button></div>
+      {adminTitleRows.length ? adminTitleRows.map((item) => <div className="admin-row" key={item.id}><label className="admin-select"><input type="checkbox" checked={selectedTitleIds.includes(item.id)} onChange={() => setSelectedTitleIds((current) => current.includes(item.id) ? current.filter((id) => id !== item.id) : [...current, item.id])} aria-label={`${tx('bulkSelect')} ${animeTitle(item, lang)}`} /><span>{animeTitle(item, lang)}<small>{item.is_published ? tx('published') : tx('draft')} · {item.year || '—'}</small></span></label><button onClick={() => edit(item)}>{tx('edit')}</button><button className="danger-button" onClick={() => deleteAnime(item)}>{tx('delete')}</button></div>) : <p className="muted">{tx('noAnime')}</p>}{matchingAnime.length > adminTitleRows.length && <small className="muted">{lang === 'ar' ? `نعرض أول 100 نتيجة من ${matchingAnime.length}.` : `Showing the first 100 of ${matchingAnime.length} matches.`}</small>}</div>
   </section></div>;
 }
 

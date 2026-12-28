@@ -12,12 +12,15 @@ export default function AccountPage({
   user,
   profile,
   savedAnime,
+  watchlistStatuses,
+  onSetAnimeStatus,
   progressItems,
   followUpdates,
   ratingCount,
   lang,
   onLanguageChange,
   onSaveProfile,
+  onSavePrivacy,
   onUploadAvatar,
   onOpenAnime,
   onShowWatchlist,
@@ -86,7 +89,7 @@ export default function AccountPage({
         </div>
         <div className="account-banner-actions">
           <button className="secondary-button" onClick={onShowWatchlist}>{tx('watchlist')}</button>
-          <button className="secondary-button" onClick={onOpenPublicProfile}>{tx('publicProfile')}</button>
+          <button className="secondary-button" onClick={onOpenPublicProfile} disabled={!profile?.is_profile_public}>{tx('publicProfile')}</button>
           <button className="quiet-button" onClick={onSignOut}>{tx('signOut')}</button>
         </div>
       </section>
@@ -111,6 +114,12 @@ export default function AccountPage({
         <section className="account-panel account-preferences-panel">
           <div className="account-panel-heading"><div><span className="eyebrow">{tx('preferences')}</span><h2>{tx('securityAndLanguage')}</h2></div><span className="account-panel-mark">⚙</span></div>
           <label className="account-language-row"><span><strong>{tx('siteLanguage')}</strong><small>{tx('languageDescription')}</small></span><select value={lang} onChange={(event) => onLanguageChange(event.target.value)}><option value="ar">العربية</option><option value="en">English</option></select></label>
+          <div className="privacy-controls"><div className="privacy-heading"><strong>{tx('privacyTitle')}</strong><small>{tx('privacyDescription')}</small></div>
+            <label className="privacy-toggle"><span><strong>{tx('publicProfileToggle')}</strong><small>{tx('publicProfileToggleHint')}</small></span><input type="checkbox" checked={profile?.is_profile_public ?? true} disabled={profileSaving} onChange={(event) => onSavePrivacy('is_profile_public', event.target.checked)} /></label>
+            <label className="privacy-toggle"><span><strong>{tx('shareWatchlistToggle')}</strong><small>{tx('shareWatchlistHint')}</small></span><input type="checkbox" checked={Boolean(profile?.share_watchlist)} disabled={profileSaving} onChange={(event) => onSavePrivacy('share_watchlist', event.target.checked)} /></label>
+            <label className="privacy-toggle"><span><strong>{tx('shareActivityToggle')}</strong><small>{tx('shareActivityHint')}</small></span><input type="checkbox" checked={Boolean(profile?.share_activity)} disabled={profileSaving} onChange={(event) => onSavePrivacy('share_activity', event.target.checked)} /></label>
+            <label className="privacy-toggle"><span><strong>{tx('shareRatingsToggle')}</strong><small>{tx('shareRatingsHint')}</small></span><input type="checkbox" checked={Boolean(profile?.share_ratings)} disabled={profileSaving} onChange={(event) => onSavePrivacy('share_ratings', event.target.checked)} /></label>
+          </div>
           <button className="account-action-row" onClick={onRequestPasswordReset}><span><strong>{tx('changePassword')}</strong><small>{tx('passwordResetHint')}</small></span><span className="account-action-arrow" aria-hidden="true">↗</span></button>
           <button className="account-action-row account-logout-row" onClick={onSignOut}><span><strong>{tx('signOut')}</strong><small>{tx('signOutHint')}</small></span><span className="account-action-arrow" aria-hidden="true">↗</span></button>
         </section>
@@ -118,7 +127,7 @@ export default function AccountPage({
 
       <section className="account-content-panel">
         <div className="account-content-heading"><div><span className="eyebrow">{tx('savedForYou')}</span><h2>{tx('savedTitles')}</h2></div><button className="text-button" onClick={onShowWatchlist}>{tx('viewAll')}</button></div>
-        {savedAnime.length ? <div className="account-title-list">{savedAnime.slice(0, 5).map((item) => <button className="account-title-row" key={item.id} onClick={() => onOpenAnime(item)}><span className="account-title-poster" style={{ backgroundImage: posterUrl(item.poster_path) ? `url("${posterUrl(item.poster_path)}")` : undefined }} aria-hidden="true" /><span className="account-title-copy"><strong>{animeTitle(item, lang)}</strong><small>{(item.genres || []).slice(0, 2).map((value) => genreLabel(value, lang)).join(' · ') || tx('animeLibrary')} · {item.year || '—'}</small></span><span className="account-action-arrow" aria-hidden="true">↗</span></button>)}</div> : <div className="account-empty-state"><span className="account-empty-icon" aria-hidden="true">♡</span><p>{tx('emptyList')}</p><button className="secondary-button" onClick={onShowWatchlist}>{tx('discover')}</button></div>}
+        {savedAnime.length ? <div className="account-title-list">{savedAnime.slice(0, 5).map((item) => <div className="account-title-row" key={item.id}><button className="account-title-open" onClick={() => onOpenAnime(item)}><span className="account-title-poster" style={{ backgroundImage: posterUrl(item.poster_path) ? `url("${posterUrl(item.poster_path)}")` : undefined }} aria-hidden="true" /><span className="account-title-copy"><strong>{animeTitle(item, lang)}</strong><small>{(item.genres || []).slice(0, 2).map((value) => genreLabel(value, lang)).join(' · ') || tx('animeLibrary')} · {item.year || '—'}</small></span><span className="account-action-arrow" aria-hidden="true">↗</span></button><select className="account-title-status" aria-label={`${tx('status')} ${animeTitle(item, lang)}`} value={watchlistStatuses[item.id] || 'planned'} onChange={(event) => onSetAnimeStatus(item, event.target.value)}><option value="planned">{tx('statusPlanned')}</option><option value="watching">{tx('statusWatching')}</option><option value="completed">{tx('statusCompleted')}</option><option value="on_hold">{tx('statusOnHold')}</option><option value="dropped">{tx('statusDropped')}</option></select></div>)}</div> : <div className="account-empty-state"><span className="account-empty-icon">♡</span><p>{tx('emptyList')}</p><button className="secondary-button" onClick={onShowWatchlist}>{tx('discover')}</button></div>}
       </section>
 
       {progressItems.length > 0 && <section className="account-content-panel">
